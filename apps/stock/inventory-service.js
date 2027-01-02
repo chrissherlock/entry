@@ -12,6 +12,7 @@ import { parsePositiveCents } from '../../src/models/ledger/accounting-helpers.j
 import { actorHasPermission } from '../../src/models/auth/permissions.js';
 import { replayInventoryCosting } from './inventory-replay.js';
 import { assertStockCostRevaluationConservationProof, createStockCostRevaluationFactsFingerprint, createStockCostRevaluationRequestFingerprint, deriveStockCostRevaluationFacts } from './inventory-revaluation-facts.js';
+import { validateProjectMaterialRequestPayload } from '../../src/models/shared/cross-module-contracts.js';
 
 export const COSTING_METHODS = ['weighted_average', 'fifo'];
 
@@ -1011,9 +1012,228 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     return { cogsCents, nextQty, nextVal, nextUnit, nextLayers: item.fifoLayers, fifoAllocations: [] };
   }
 
+  function mapProjectMaterialRequest(row) {
+    if (!row) return null;
+    const lines = db.prepare(`
+      SELECT id, line_no AS lineNo, sku, quantity, issued_quantity AS issuedQuantity,
+             returned_quantity AS returnedQuantity, uom, warehouse_code AS warehouseCode, description
+      FROM stock_project_material_request_lines WHERE request_id = ? ORDER BY line_no ASC
+    `).all(Number(row.id)).map((line) => ({
+      id: Number(line.id),
+      lineNo: Number(line.lineNo),
+      sku: line.sku,
+      quantity: Number(line.quantity),
+      issuedQuantity: Number(line.issuedQuantity),
+      returnedQuantity: Number(line.returnedQuantity),
+      uom: line.uom,
+      warehouseCode: line.warehouseCode,
+      description: line.description || '',
+    }));
+    return {
+      id: Number(row.id),
+      idempotencyKey: row.idempotency_key,
+      projectRequestId: Number(row.project_request_id),
+      projectId: Number(row.project_id),
+      wbsElementId: Number(row.wbs_element_id),
+      projectCode: row.project_code,
+      wbsCode: row.wbs_code,
+      entityId: row.entity_id,
+      bookId: row.book_id,
+      ledgerId: Number(row.ledger_id),
+      requiredDate: row.required_date,
+      description: row.description || '',
+      status: row.status,
+      lines,
+      receivedAt: row.received_at,
+      createdAt: row.created_at,
+    };
+  }
+
+  function validateWarehouse(warehouseCode) {
+    const table = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'stock_locations'").get();
+    if (!table) return;
+    const row = db.prepare('SELECT id FROM stock_locations WHERE UPPER(code) = ?').get(String(warehouseCode || '').trim().toUpperCase());
+    if (!row) {
+      throw new HttpError(`Stock warehouse "${warehouseCode}" was not found.`, 422, 'STOCK_WAREHOUSE_NOT_FOUND', { warehouseCode });
+    }
+  }
+
+  function ingestProjectMaterialRequest(rawPayload = {}) {
+    const check = validateProjectMaterialRequestPayload(rawPayload);
+    if (!check.valid) {
+      throw new HttpError(`Invalid project material request: ${check.errors.join(' ')}`, 422, 'STOCK_PROJECT_MATERIAL_REQUEST_INVALID', { errors: check.errors });
+    }
+    const payload = {
+      contractVersion: String(rawPayload.contractVersion),
+      eventType: 'PROJECT_MATERIAL_REQUESTED',
+      sourceSystem: 'entry.projects',
+      idempotencyKey: String(rawPayload.idempotencyKey).trim(),
+      entityId: String(rawPayload.entityId).trim(),
+      bookId: String(rawPayload.bookId).trim(),
+      ledgerId: Number(rawPayload.ledgerId),
+      projectRequestId: Number(rawPayload.projectRequestId),
+      projectId: Number(rawPayload.projectId),
+      wbsElementId: Number(rawPayload.wbsElementId),
+      projectCode: String(rawPayload.projectCode).trim(),
+      wbsCode: String(rawPayload.wbsCode).trim(),
+      requiredDate: String(rawPayload.requiredDate),
+      description: String(rawPayload.description || '').trim(),
+      lines: rawPayload.lines.map((line) => ({
+        lineNo: Number(line.lineNo),
+        sku: String(line.sku).trim().toUpperCase(),
+        quantity: Number(line.quantity),
+        uom: String(line.uom || 'EA').trim().toUpperCase() || 'EA',
+        warehouseCode: String(line.warehouseCode || 'MAIN').trim().toUpperCase() || 'MAIN',
+        description: String(line.description || '').trim(),
+      })),
+    };
+    const payloadHash = crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+    const existing = db.prepare('SELECT * FROM stock_project_material_requests WHERE idempotency_key = ?').get(payload.idempotencyKey);
+    if (existing) {
+      if (existing.payload_sha256 !== payloadHash) {
+        throw new HttpError('Idempotency key was already used for a different project material request.', 409, 'STOCK_PROJECT_MATERIAL_REQUEST_IDEMPOTENCY_CONFLICT');
+      }
+      return { stockRequest: mapProjectMaterialRequest(existing), idempotentReplay: true };
+    }
+    const conflicting = db.prepare('SELECT id FROM stock_project_material_requests WHERE project_request_id = ?').get(payload.projectRequestId);
+    if (conflicting) {
+      throw new HttpError('projectRequestId was already received with a different idempotency identity.', 409, 'STOCK_PROJECT_MATERIAL_REQUEST_CONFLICT');
+    }
+    resolveActiveLedger(payload.ledgerId);
+    for (const line of payload.lines) {
+      const item = db.prepare('SELECT id FROM inventory_items WHERE ledger_id = ? AND UPPER(sku) = ? AND is_active = 1').get(payload.ledgerId, line.sku);
+      if (!item) {
+        throw new HttpError(`Active Stock item SKU "${line.sku}" was not found in ledger ${payload.ledgerId}.`, 422, 'STOCK_MATERIAL_REQUEST_SKU_NOT_FOUND', { sku: line.sku });
+      }
+      validateWarehouse(line.warehouseCode);
+    }
+    return runInTransaction(db, () => {
+      const now = utcNowIso();
+      const info = db.prepare(`
+        INSERT INTO stock_project_material_requests (
+          idempotency_key, project_request_id, project_id, wbs_element_id, project_code, wbs_code,
+          entity_id, book_id, ledger_id, required_date, description, payload_sha256, status,
+          received_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?)
+      `).run(
+        payload.idempotencyKey, payload.projectRequestId, payload.projectId, payload.wbsElementId,
+        payload.projectCode, payload.wbsCode, payload.entityId, payload.bookId, payload.ledgerId,
+        payload.requiredDate, payload.description, payloadHash, now, now
+      );
+      const requestId = Number(info.lastInsertRowid);
+      for (const line of payload.lines) {
+        db.prepare(`
+          INSERT INTO stock_project_material_request_lines (
+            request_id, line_no, sku, quantity, issued_quantity, returned_quantity, uom, warehouse_code, description
+          ) VALUES (?, ?, ?, ?, 0, 0, ?, ?, ?)
+        `).run(requestId, line.lineNo, line.sku, line.quantity, line.uom, line.warehouseCode, line.description);
+      }
+      return {
+        stockRequest: mapProjectMaterialRequest(db.prepare('SELECT * FROM stock_project_material_requests WHERE id = ?').get(requestId)),
+        idempotentReplay: false,
+      };
+    });
+  }
+
+  function listProjectMaterialRequests({ ledgerId = null } = {}) {
+    const rows = ledgerId
+      ? db.prepare('SELECT * FROM stock_project_material_requests WHERE ledger_id = ? ORDER BY id DESC').all(Number(ledgerId))
+      : db.prepare('SELECT * FROM stock_project_material_requests ORDER BY id DESC').all();
+    return rows.map(mapProjectMaterialRequest);
+  }
+
+  function resolveProjectMaterialSale(item, qty, projectMaterial, ledgerId) {
+    if (!projectMaterial) return null;
+    if (typeof projectMaterial !== 'object' || Array.isArray(projectMaterial)) {
+      throw new HttpError('projectMaterial must be an object.', 400, 'STOCK_PROJECT_MATERIAL_CONTEXT_INVALID');
+    }
+    const requestId = Number(projectMaterial.requestId ?? projectMaterial.stockRequestId ?? 0);
+    const projectRequestId = Number(projectMaterial.projectRequestId ?? 0);
+    let request = null;
+    if (Number.isSafeInteger(requestId) && requestId > 0) {
+      request = db.prepare('SELECT * FROM stock_project_material_requests WHERE id = ? AND ledger_id = ?').get(requestId, ledgerId);
+    } else if (Number.isSafeInteger(projectRequestId) && projectRequestId > 0) {
+      request = db.prepare('SELECT * FROM stock_project_material_requests WHERE project_request_id = ? AND ledger_id = ?').get(projectRequestId, ledgerId);
+    }
+    if (!request) {
+      throw new HttpError('Project material request was not found in this ledger.', 404, 'STOCK_PROJECT_MATERIAL_REQUEST_NOT_FOUND');
+    }
+    if (request.status !== 'ACTIVE') {
+      throw new HttpError('Project material request is not active.', 409, 'STOCK_PROJECT_MATERIAL_REQUEST_NOT_ACTIVE');
+    }
+    const sku = String(item.sku || '').trim().toUpperCase();
+    const line = projectMaterial.lineNo
+      ? db.prepare('SELECT * FROM stock_project_material_request_lines WHERE request_id = ? AND line_no = ?').get(Number(request.id), Number(projectMaterial.lineNo))
+      : db.prepare('SELECT * FROM stock_project_material_request_lines WHERE request_id = ? AND UPPER(sku) = ?').get(Number(request.id), sku);
+    if (!line) {
+      throw new HttpError(`Project material request does not contain SKU "${item.sku}".`, 422, 'STOCK_PROJECT_MATERIAL_REQUEST_LINE_NOT_FOUND', { sku: item.sku });
+    }
+    if (line.sku !== sku) {
+      throw new HttpError('Project material request line SKU does not match the Stock item.', 422, 'STOCK_PROJECT_MATERIAL_REQUEST_SKU_MISMATCH');
+    }
+    const requestedWarehouse = projectMaterial.warehouseCode
+      ? String(projectMaterial.warehouseCode).trim().toUpperCase()
+      : line.warehouse_code;
+    if (requestedWarehouse !== line.warehouse_code) {
+      throw new HttpError('Project material issue warehouse does not match the request line warehouse.', 422, 'STOCK_PROJECT_MATERIAL_WAREHOUSE_MISMATCH');
+    }
+    const netIssued = Number(line.issued_quantity || 0) - Number(line.returned_quantity || 0);
+    if (netIssued + qty > Number(line.quantity) + 1e-9) {
+      throw new HttpError('Issue quantity exceeds the remaining requested material quantity.', 409, 'STOCK_PROJECT_MATERIAL_REQUEST_QUANTITY_EXCEEDED', {
+        requestedQuantity: Number(line.quantity),
+        alreadyIssuedQuantity: netIssued,
+        requestedIssueQuantity: qty,
+      });
+    }
+    return { request, line, warehouseCode: line.warehouse_code };
+  }
+
+  function insertProjectMaterialAttribution({
+    eventType, request, line, item, movementId, originalMovementId = null, originalAttribution = null,
+    quantity, unitCostCents, amountCents, effectiveDate, reason = '', warehouseCode, currency = 'AUD',
+  }) {
+    const isReturn = eventType === 'STOCK_PROJECT_MATERIAL_RETURNED';
+    const sourceAllocationId = `${isReturn ? 'stock_return' : 'stock_issue'}_${movementId}`;
+    const idempotencyKey = `${isReturn ? 'stock-project-material:RETURNED' : 'stock-project-material:ISSUED'}:${movementId}`;
+    const info = db.prepare(`
+      INSERT INTO stock_project_material_attributions (
+        idempotency_key, source_allocation_id, event_type, stock_request_id, project_request_id,
+        stock_request_line_id, project_id, wbs_element_id, project_code, wbs_code,
+        entity_id, book_id, ledger_id, stock_movement_id, original_movement_id, original_attribution_id,
+        stock_item_id, sku, quantity, unit_cost_cents, amount_cents, costing_method,
+        currency, warehouse_code, effective_date, reason, status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+    `).run(
+      idempotencyKey, sourceAllocationId, eventType, Number(request.id), Number(request.project_request_id),
+      Number(line.id), Number(request.project_id), Number(request.wbs_element_id), request.project_code, request.wbs_code,
+      request.entity_id, request.book_id, Number(request.ledger_id), movementId,
+      originalMovementId === null ? null : Number(originalMovementId),
+      originalAttribution ? Number(originalAttribution.id) : null,
+      Number(item.id), String(item.sku).trim().toUpperCase(), quantity, unitCostCents, amountCents,
+      item.costingMethod, currency, warehouseCode, effectiveDate, String(reason || '').trim()
+    );
+    return {
+      attributionId: Number(info.lastInsertRowid),
+      sourceAllocationId,
+      idempotencyKey,
+      eventType,
+      stockRequestId: Number(request.id),
+      stockRequestLineId: Number(line.id),
+      stockMovementId: Number(movementId),
+      originalMovementId: originalMovementId === null ? null : Number(originalMovementId),
+      projectId: Number(request.project_id),
+      wbsElementId: Number(request.wbs_element_id),
+      sku: String(item.sku).trim().toUpperCase(),
+      quantity,
+      unitCostCents,
+      amountCents,
+      warehouseCode,
+    };
+  }
+
   function recordInventorySale(
     itemId,
-    { movementDate, quantity, notes = '' } = {},
+    { movementDate, quantity, notes = '', projectMaterial = null } = {},
     ledgerId = null,
     actor = null,
     idempotencyKey = ''
@@ -1028,9 +1248,18 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     }
 
     const operationKey = requireIdempotencyKey(idempotencyKey);
+    const materialContextKey = projectMaterial && typeof projectMaterial === 'object' && !Array.isArray(projectMaterial)
+      ? {
+          requestId: Number(projectMaterial.requestId ?? 0) || null,
+          projectRequestId: Number(projectMaterial.projectRequestId ?? 0) || null,
+          lineNo: projectMaterial.lineNo === undefined || projectMaterial.lineNo === null ? null : Number(projectMaterial.lineNo),
+          warehouseCode: projectMaterial.warehouseCode ? String(projectMaterial.warehouseCode).trim().toUpperCase() : null,
+        }
+      : null;
     const payloadHash = hashOperation({
       operation: 'sale', itemId: Number(itemId), ledgerId: Number(ledgerId),
       movementDate: validDate, quantity: qty, notes: String(notes || '').trim().slice(0, 300),
+      projectMaterial: materialContextKey,
     });
 
     return runInTransaction(db, () => {
@@ -1039,6 +1268,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       const item = getInventoryItem(itemId, ledgerId);
       assertNoUnresolvedMovementCorrection(item.id, item.ledgerId);
       assertFifoLayerProjectionHasEvidence(item);
+      const projectMaterialContext = resolveProjectMaterialSale(item, qty, projectMaterial, item.ledgerId);
       const { cogsCents, nextQty, nextVal, nextUnit, nextLayers, fifoAllocations } = consumeInventoryCost(item, qty);
       if (cogsCents <= 0) {
         throw new HttpError('Computed COGS is $0.00; record inventory purchases first.', 400);
@@ -1082,7 +1312,38 @@ export function createInventory(db, { entityId = 'default' } = {}) {
           cogsAccountId: item.cogsAccountId, inventoryAccountId: item.inventoryAccountId },
       });
 
-      const response = { item: getInventoryItem(item.id, item.ledgerId), journalEntry: null, posting, cogsCents };
+      let projectMaterialResult = null;
+      if (projectMaterialContext) {
+        const attribution = insertProjectMaterialAttribution({
+          eventType: 'STOCK_PROJECT_MATERIAL_ISSUED',
+          request: projectMaterialContext.request,
+          line: projectMaterialContext.line,
+          item,
+          movementId,
+          quantity: qty,
+          unitCostCents: movementUnitCostCents,
+          amountCents: cogsCents,
+          effectiveDate: validDate,
+          reason: String(notes || '').trim(),
+          warehouseCode: projectMaterialContext.warehouseCode,
+        });
+        db.prepare(`
+          UPDATE stock_project_material_request_lines
+          SET issued_quantity = issued_quantity + ?
+          WHERE id = ?
+        `).run(qty, Number(projectMaterialContext.line.id));
+        projectMaterialResult = {
+          ...attribution,
+          projectId: Number(projectMaterialContext.request.project_id),
+          wbsElementId: Number(projectMaterialContext.request.wbs_element_id),
+          sku: String(item.sku).trim().toUpperCase(),
+          quantity: qty,
+          unitCostCents: movementUnitCostCents,
+          amountCents: cogsCents,
+          warehouseCode: projectMaterialContext.warehouseCode,
+        };
+      }
+      const response = { item: getInventoryItem(item.id, item.ledgerId), journalEntry: null, posting, cogsCents, projectMaterial: projectMaterialResult };
       persistOperationResponse({ outboxEventId: posting.outboxEventId, ledgerId: item.ledgerId, idempotencyKey: operationKey, payloadHash, response });
       return response;
     });
@@ -1349,7 +1610,48 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       `).run(activeLedger.id, originalId, Number(originalOutbox.id), Number(originalOutbox.ledgerEventId),
         Number(original.journalEntryId), compensatingMovementId, Number(posting.outboxEventId),
         operationKey, payloadHash, cleanReason, actor?.username || 'system', now);
-      const response = { originalMovementId: originalId, compensatingMovementId, item: getInventoryItem(original.itemId, activeLedger.id), posting, reason: cleanReason, status: 'pending' };
+      const originalAttribution = db.prepare(`
+        SELECT * FROM stock_project_material_attributions
+        WHERE ledger_id = ? AND stock_movement_id = ? AND event_type = 'STOCK_PROJECT_MATERIAL_ISSUED'
+      `).get(activeLedger.id, originalId);
+      let projectMaterialReturn = null;
+      if (originalAttribution) {
+        const materialRequest = db.prepare('SELECT * FROM stock_project_material_requests WHERE id = ?').get(Number(originalAttribution.stock_request_id));
+        const materialLine = db.prepare('SELECT * FROM stock_project_material_request_lines WHERE id = ?').get(Number(originalAttribution.stock_request_line_id));
+        if (!materialRequest || !materialLine) {
+          throw new HttpError('Original project material request evidence is unavailable for the Stock reversal.', 409, 'STOCK_PROJECT_MATERIAL_REQUEST_MISSING');
+        }
+        projectMaterialReturn = insertProjectMaterialAttribution({
+          eventType: 'STOCK_PROJECT_MATERIAL_RETURNED',
+          request: materialRequest,
+          line: materialLine,
+          item,
+          movementId: compensatingMovementId,
+          originalMovementId: originalId,
+          originalAttribution,
+          quantity: Number(originalAttribution.quantity),
+          unitCostCents: Number(originalAttribution.unit_cost_cents),
+          amountCents: Number(originalAttribution.amount_cents),
+          effectiveDate: validDate,
+          reason: cleanReason,
+          warehouseCode: originalAttribution.warehouse_code,
+          currency: originalAttribution.currency || 'AUD',
+        });
+        db.prepare(`
+          UPDATE stock_project_material_request_lines
+          SET returned_quantity = returned_quantity + ?
+          WHERE id = ?
+        `).run(Number(originalAttribution.quantity), Number(materialLine.id));
+      }
+      const response = {
+        originalMovementId: originalId,
+        compensatingMovementId,
+        item: getInventoryItem(original.itemId, activeLedger.id),
+        posting,
+        reason: cleanReason,
+        status: 'pending',
+        projectMaterialReturn,
+      };
       persistOperationResponse({ outboxEventId: posting.outboxEventId, ledgerId: activeLedger.id, idempotencyKey: operationKey, payloadHash, response });
       return response;
     });
@@ -1569,6 +1871,63 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     return mapStocktakeSession(loadStocktakeSession(sessionId, ledgerId));
   }
 
+  function mapProjectMaterialAttribution(row) {
+    if (!row) return null;
+    return {
+      id: Number(row.id),
+      idempotencyKey: row.idempotency_key,
+      sourceAllocationId: row.source_allocation_id,
+      eventType: row.event_type,
+      stockRequestId: Number(row.stock_request_id),
+      projectRequestId: Number(row.project_request_id),
+      stockRequestLineId: Number(row.stock_request_line_id),
+      projectId: Number(row.project_id),
+      wbsElementId: Number(row.wbs_element_id),
+      projectCode: row.project_code,
+      wbsCode: row.wbs_code,
+      entityId: row.entity_id,
+      bookId: row.book_id,
+      ledgerId: Number(row.ledger_id),
+      stockMovementId: Number(row.stock_movement_id),
+      originalMovementId: row.original_movement_id ? Number(row.original_movement_id) : null,
+      originalAttributionId: row.original_attribution_id ? Number(row.original_attribution_id) : null,
+      stockItemId: Number(row.stock_item_id),
+      sku: row.sku,
+      quantity: Number(row.quantity),
+      unitCostCents: Number(row.unit_cost_cents),
+      amountCents: Number(row.amount_cents),
+      costingMethod: row.costing_method,
+      currency: row.currency,
+      warehouseCode: row.warehouse_code,
+      effectiveDate: row.effective_date,
+      reason: row.reason || '',
+      status: row.status,
+      attempts: Number(row.attempts || 0),
+      lastError: row.last_error || '',
+      sourceBooksEventId: row.source_books_event_id ? Number(row.source_books_event_id) : null,
+      journalEntryId: row.journal_entry_id ? Number(row.journal_entry_id) : null,
+      projectCostEntryId: row.project_cost_entry_id ? Number(row.project_cost_entry_id) : null,
+      projectCostOutboxEventId: row.project_cost_outbox_event_id ? Number(row.project_cost_outbox_event_id) : null,
+      deliveredAt: row.delivered_at || null,
+      createdAt: row.created_at,
+    };
+  }
+
+  function listProjectMaterialAttributions({ ledgerId = null, status = '' } = {}) {
+    const rows = db.prepare(`
+      SELECT * FROM stock_project_material_attributions
+      WHERE (? IS NULL OR ledger_id = ?)
+        AND (? = '' OR status = ?)
+      ORDER BY id ASC
+    `).all(
+      ledgerId === null || ledgerId === undefined ? null : Number(ledgerId),
+      ledgerId === null || ledgerId === undefined ? null : Number(ledgerId),
+      String(status || '').trim().toLowerCase(),
+      String(status || '').trim().toLowerCase()
+    );
+    return rows.map(mapProjectMaterialAttribution);
+  }
+
   return {
     listInventoryItems,
     listInventoryMovements,
@@ -1590,5 +1949,9 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     approveStocktakeVariance,
     listStocktakeSessions,
     getStocktakeSession,
+    ingestProjectMaterialRequest,
+    listProjectMaterialRequests,
+    listProjectMaterialAttributions,
+    mapProjectMaterialAttribution,
   };
 }

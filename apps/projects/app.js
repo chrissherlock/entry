@@ -19,12 +19,14 @@ import { createJobCostingService } from './job-costing.js';
 import {
   resolveTrustedErpBooksBaseUrl,
   UntrustedServiceUrlError,
+  verifyModuleDispatchHeader,
 } from '../../packages/shared-config/index.js';
+import { evaluateCrossModuleAuthority } from '../../src/models/shared/cross-module-security.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
 
-export function createProjectsApp({ express, dataDir, inMemory = false, resolveSystemSlug, requireAuth, requireAppAccess = null, requireSubrole = null, requireCapabilityNode = null, resolveAssetsService = null, getLedgerId, resolveModuleGuid = (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: Boolean(req?.system?.erpGuid) }) } = {}) {
+export function createProjectsApp({ express, dataDir, inMemory = false, resolveSystemSlug, requireAuth, requireAppAccess = null, requireSubrole = null, requireCapabilityNode = null, resolveAssetsService = null, fetchImpl = null, getLedgerId, resolveModuleGuid = (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: Boolean(req?.system?.erpGuid) }) } = {}) {
   const router = express.Router();
   const dbCache = new Map();
 
@@ -385,12 +387,135 @@ export function createProjectsApp({ express, dataDir, inMemory = false, resolveS
       if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
       if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
       const moduleGuid = resolveModuleGuid(req, 'projects');
-      res.json(await getContext(req).service.dispatchProjectsOutbox({ erpBooksBaseUrl: baseUrl, authHeaders, ledgerId, moduleGuid }));
+      res.json(await getContext(req).service.dispatchProjectsOutbox({
+        erpBooksBaseUrl: baseUrl,
+        authHeaders,
+        ledgerId,
+        moduleGuid,
+        ...(typeof fetchImpl === 'function' ? { fetchImpl } : {}),
+      }));
     } catch (err) {
       if (err instanceof UntrustedServiceUrlError) {
         return res.status(err.status).json({ error: { code: err.code, message: err.message } });
       }
       handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/material-requests', authMw, (req, res) => {
+    try {
+      res.json({
+        requests: getContext(req).service.listMaterialRequests({
+          projectId: req.query.projectId ?? null,
+          status: req.query.status || '',
+        }),
+      });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/projects/:id/material-requests', authMw, (req, res) => {
+    try {
+      const body = req.body ?? {};
+      let ledgerId = 1;
+      if (typeof getLedgerId === 'function') {
+        const authorized = Number(getLedgerId(req));
+        if (!Number.isSafeInteger(authorized) || authorized <= 0) {
+          return res.status(403).json({ error: 'An authorized ledger context is required for a material request.', code: 'PROJECTS_MATERIAL_LEDGER_REQUIRED' });
+        }
+        if (body.ledgerId !== undefined && body.ledgerId !== null && Number(body.ledgerId) !== authorized) {
+          return res.status(403).json({ error: 'The requested ledger scope is not authorized for a material request.', code: 'PROJECTS_MATERIAL_LEDGER_FORBIDDEN' });
+        }
+        ledgerId = authorized;
+      } else if (body.ledgerId !== undefined && body.ledgerId !== null) {
+        ledgerId = Number(body.ledgerId);
+      }
+      const result = getContext(req).service.createMaterialRequest({
+        ...body,
+        projectId: req.params.id,
+        ledgerId,
+        idempotencyKey: req.headers['idempotency-key'] || body.idempotencyKey || '',
+        entityId: req.identityContext?.tenantErpGuid || req.system?.erpGuid || body.entityId || 'default',
+        actor: req.user,
+      });
+      res.status(result.idempotentReplay ? 200 : 201).json(result);
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/material-requests/dispatch', authMw, outboxReleaseMw, async (req, res) => {
+    try {
+      const baseUrl = String(process.env.ENTRY_STOCK_BASE_URL || '').trim()
+        || `${resolveTrustedErpBooksBaseUrl(req)}/stock`;
+      const authHeaders = {};
+      if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
+      if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
+      let ledgerId = null;
+      if (typeof getLedgerId === 'function') {
+        ledgerId = Number(getLedgerId(req));
+        if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+          return res.status(403).json({ error: 'An authorized ledger context is required for material request dispatch.', code: 'PROJECTS_MATERIAL_LEDGER_REQUIRED' });
+        }
+      }
+      const out = await getContext(req).service.dispatchMaterialRequests({
+        stockBaseUrl: baseUrl,
+        moduleGuid: resolveModuleGuid(req, 'projects'),
+        tenantErpGuid: req.identityContext?.tenantErpGuid || req.system?.erpGuid || 'default',
+        authHeaders,
+        ...(typeof fetchImpl === 'function' ? { fetchImpl } : {}),
+        ledgerId,
+        limit: req.body?.limit || 25,
+      });
+      res.json(out);
+    } catch (err) {
+      if (err instanceof UntrustedServiceUrlError) {
+        return res.status(err.status).json({ error: { code: err.code, message: err.message } });
+      }
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/internal/stock-material-costs', (req, res) => {
+    try {
+      const idempotencyKey = String(req.headers['idempotency-key'] || req.body?.idempotencyKey || '').trim();
+      const moduleGuid = String(req.headers['x-module-guid'] || '').trim().toLowerCase();
+      const validHmac = verifyModuleDispatchHeader(req.headers['x-entry-module-auth'], {
+        moduleKey: 'entry.stock',
+        moduleGuid,
+        idempotencyKey,
+      });
+      if (!validHmac) {
+        return res.status(403).json({
+          error: 'Valid Entry.Stock X-Entry-Module-Auth HMAC proof is required.',
+          code: 'UNTRUSTED_STOCK_PRODUCER',
+        });
+      }
+      const decision = evaluateCrossModuleAuthority({
+        envelopeHeader: req.headers['x-entry-security-envelope'] || '',
+        legacyModuleAuthHeader: '',
+        expectedRecipientModule: 'entry.projects',
+        expectedCapability: 'projects:cost:attribute',
+        producerModule: 'entry.stock',
+        producerGuid: moduleGuid,
+        idempotencyKey,
+        tenantErpGuid: req.identityContext?.tenantErpGuid || req.system?.erpGuid || '',
+        ledgerId: req.body?.ledgerId === undefined || req.body?.ledgerId === null ? null : Number(req.body.ledgerId),
+        transport: 'async',
+        allowLegacyV1: false,
+      });
+      if (!decision.allowed) {
+        return res.status(403).json({
+          error: decision.reason,
+          code: 'UNTRUSTED_STOCK_PRODUCER',
+        });
+      }
+      req.crossModuleAuth = decision;
+      const result = getContext(req).service.receiveStockMaterialCost({ ...(req.body ?? {}), idempotencyKey });
+      return res.status(result.idempotentReplay ? 200 : 201).json(result);
+    } catch (err) {
+      return handleError(res, req, err);
     }
   });
 

@@ -353,6 +353,15 @@ sequenceDiagram
 
 ---
 
+### 7.2 Projects material request and actual-cost attribution contract and implementation (#1116 AC-02.1/AC-03.1/AC-03.2/AC-03.3/AC-04.1)
+
+- **Schema:** `stock_project_material_requests` stores the project/WBS, entity, book, ledger, required date, source request identity and idempotency key. `stock_project_material_request_lines` stores requested quantity, issued quantity, returned quantity, UOM and warehouse code. `stock_project_material_attributions` stores the durable actual-cost event identity, source allocation ID (`stock_issue_<movementId>` or `stock_return_<movementId>`), Stock movement identity, project/WBS and request/line linkage, item/SKU, quantity, actual FIFO/WAC unit and total cost, currency, costing method, warehouse, Books source event/journal and Projects acknowledgement IDs.
+- **Projects→Stock request receiver:** `POST /stock/api/v1/internal/project-material-requests` verifies the signed `X-Entry-Module-Auth` HMAC and v2 security envelope for producer `entry.projects`, recipient `entry.stock`, capability `stock:material_request:consume`, ledger and tenant scope. `ingestProjectMaterialRequest` validates contract version 1.0, unique idempotency/project request identities, active SKU per ledger and warehouse code; duplicate equal payload returns the original Stock request, conflicts fail closed.
+- **Actual physical issue/return:** `POST /stock/api/v1/items/:id/sale` accepts `projectMaterial` context (Stock request ID, optional line/warehouse). Stock validates the active request/line, SKU and warehouse match, and remaining requested quantity; the physical sale counts as a production material issue only when the Stock movement, quantity/value projection, Books outbox intent and `stock_project_material_attributions` row commit atomically. Insufficient quantity fails with `STOCK_INSUFFICIENT_QUANTITY` and leaves request quantities, inventory and attribution unchanged. `reverseInventoryMovement` creates a linked return attribution and restores requested line quantities.
+- **Stock→Projects delivery:** `POST /stock/api/v1/project-material-costs/dispatch` sends a signed HTTP event (producer `entry.stock`, recipient `entry.projects`, capability `projects:cost:attribute`, contract 1.0) for `STOCK_PROJECT_MATERIAL_ISSUED` or `STOCK_PROJECT_MATERIAL_RETURNED` to `POST /projects/api/v1/internal/stock-material-costs` only after the corresponding Stock movement Books event and journal are acknowledged. Retries reuse the source allocation/idempotency identity and return the same Projects cost entry; permanent rejection dead-letters the attribution, transient failures remain retryable, and pending attribution survives restart.
+- **Accounting boundary:** Stock owns physical quantity, warehouse movement and authoritative FIFO/WAC cost; Stock does not post a second COGS journal for Projects. Stock continues to own `STOCK_INVENTORY_SOLD` and `STOCK_INVENTORY_MOVEMENT_REVERSED` via signed Books outbox. Projects owns WBS cost attribution and emits `PROJECT_COST_ALLOCATED` v2; Books reclassifies the recognised Stock COGS to project CIP/WIP/expense and swaps it on return without a second inventory credit. No direct in-process Stock→Books call is added.
+- **Verification:** `test/integration/cross-module/projects-stock-material-attribution.test.js` verifies mounted request delivery, Stock validation, partial and second-warehouse issues, over-issue and insufficient-stock failure, lost-ack replay, return/reversal, restart persistence and exact Stock quantity/value to Projects/Books reconciliation.
+
 ## 8. Permissions, Permission Sets, Capability Graph & Actor/Use-Case Diagram
 
 ### 8.1 Capability Catalogue (from `src/models/auth/permission-graph.js`)
@@ -429,6 +438,10 @@ The table below records the **current route gate**, not the intended future role
 | `POST /inventory-movements/:id/reverse` | Request linked Stock-owned compensation for the latest fully acknowledged posted movement | `stock:movement:reverser`; no Books journal permission |
 | `GET /outbox` · `GET /inventory-outbox/:id/replays` | Inspect Stock outbox events and append-only replay history | `stock:outbox:viewer` |
 | `POST /outbox/dispatch` · `POST /inventory-outbox/dispatch` · `POST /inventory-outbox/:id/replay` | Dispatch or replay eligible immutable Stock events using their original payload and idempotency identity | `stock:outbox:releaser` |
+| `GET /project-material-requests` | Inspect project/WBS material requests received from Projects | `stock:item:viewer` |
+| `POST /internal/project-material-requests` | Machine-signed Projects material request receiver | Signed `entry.projects` HMAC + v2 security envelope |
+| `GET /project-material-costs` | Inspect durable Project material cost attributions | `stock:item:viewer` |
+| `POST /project-material-costs/dispatch` | Dispatch eligible Stock issue/return cost events to Projects | `stock:outbox:releaser` |
 | `POST /consumables` | Manage consumable item definitions | `stock:item:administrator` |
 | `POST /consumables/:id/purchase` · `POST /consumables/:id/consume` | Record expiry-tracked consumables purchase, consumption and waste (FEFO) | `stock:movement:recorder` |
 | `GET /consumables/alerts` · `GET /reorder-alerts` | Low-stock and approaching-expiry alert feeds | `stock:item:viewer` |
@@ -549,6 +562,7 @@ The table below records the **current route gate**, not the intended future role
 | `STK-R13` | Core Stock-to-Books purchase, sale, count, reversal and tie-out | VERIFIED | `inventory-service.js`, `app.js`, `perpetual-inventory-outbox.test.js`, `perpetual-inventory-reversal-http.test.js`, `control-balance-endpoint.test.js`; `AC-07.1`–`AC-07.6` |
 | `STK-R14` | Workbench, reporting, end-to-end scenarios and action-level authority | VERIFIED | `public/stock-app.js`, `stock-workbench-capability.test.js`, `stock-1036-completion.test.js`; `AC-08.1`–`AC-08.3` |
 | `STK-R15` | Cost-revaluation default production delivery | DEFERRED | Explicit opt-in boundary retained under `#1234`; specification does not claim default delivery |
+| `STK-R16` | Projects material request and actual issue/return cost attribution | VERIFIED | `inventory-service.js`, `project-material-cost-bridge.js`, `app.js`, `projects-stock-material-attribution.test.js`; `#1116 AC-02.1/AC-03.1–AC-04.1` |
 
 No open gap issue remains against the verified requirements. The only deferred requirement is explicit default cost-revaluation delivery.
 
@@ -573,6 +587,7 @@ No open gap issue remains against the verified requirements. The only deferred r
 | `1.3` | `2027-01-01` | Documented the correction-specific FIFO/moving-average source-to-issue conservation and final Stock-to-Books Inventory Asset tie-out, including fail-closed reconciliation states. | `#1205 AC-04.7`, `#1036 AC-07.1`, `#1119` |
 | `1.4` | `2027-01-02` | Completed action-level route authority, stocktake lifecycle and approval, fractional UoM conversion, immutable warehouse movement history, expired-batch FEFO exclusion, error catalogue and requirement traceability disposition. | `#1036` |
 | `1.5` | `2027-01-02` | Documented Payables receiver v2 security-envelope verification and exact `entry.stock` producer-grant enforcement for goods-receipt confirmations. | `#1120` |
+| `1.6` | `2027-01-03` | Documented durable Projects material requests, actual issue/return attribution, signed HTTP delivery to Projects, Books COGS reclassification boundary and reconciliation evidence. | `#1116` |
 
 
 ### Stock correction permission boundary
