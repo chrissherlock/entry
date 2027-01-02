@@ -187,6 +187,24 @@ const RAW_ROLES = [
     cardinality: '1..N',
     templateHint: { code: '2450', name: 'Lease Liability - Non-Current' },
   }),
+  defineRole({
+    roleId: 'loan.borrowings_current',
+    canonicalOwner: 'entry.loan',
+    accountType: 'liability',
+    isContra: false,
+    moduleInstanceGuidRequired: false,
+    scopeDimensions: ['ledger', 'entity'],
+    cardinality: '1',
+  }),
+  defineRole({
+    roleId: 'loan.borrowings_non_current',
+    canonicalOwner: 'entry.loan',
+    accountType: 'liability',
+    isContra: false,
+    moduleInstanceGuidRequired: false,
+    scopeDimensions: ['ledger', 'entity'],
+    cardinality: '1',
+  }),
 ];
 
 export const CANONICAL_CONTROL_ACCOUNT_ROLES = Object.freeze(

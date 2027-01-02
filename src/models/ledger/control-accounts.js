@@ -157,6 +157,16 @@ export const MODULE_CONTROL_ACCOUNT_PATTERNS = Object.freeze({
   ],
   'entry.loan': [
     {
+      role: 'LOAN_PRINCIPAL_CURRENT',
+      match: /^(?!.*non[-\s]?current).*\bcurrent.*(loan|borrowing|mortgage)|^(?!.*non[-\s]?current).*(loan|borrowing|mortgage).*\bcurrent/i,
+      types: ['liability'],
+    },
+    {
+      role: 'LOAN_PRINCIPAL_NON_CURRENT',
+      match: /(loan|borrowing|mortgage).*non[-\s]?current|non[-\s]?current.*(loan|borrowing|mortgage)/i,
+      types: ['liability'],
+    },
+    {
       role: 'LOAN_PRINCIPAL',
       match: /loan\s+principal|mortgage\s+principal/i,
       types: ['liability', 'asset'],
