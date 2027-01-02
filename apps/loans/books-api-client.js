@@ -10,6 +10,7 @@ import {
   resolveTrustedErpBooksBaseUrl,
   UntrustedServiceUrlError,
 } from '../../packages/shared-config/index.js';
+import { getCurrentTraceContext } from '../../packages/shared-runtime/index.js';
 
 export class LoanBooksApiError extends Error {
   constructor(message, status = 502, code = 'BOOKS_API_UNAVAILABLE', details = null) {
@@ -23,6 +24,9 @@ export class LoanBooksApiError extends Error {
 
 function forwardedHeaders(req) {
   const headers = { Accept: 'application/json', 'X-Requested-With': 'fetch' };
+  const traceId = getCurrentTraceContext()?.traceId
+    || (/^[a-f0-9]{32}$/i.test(String(req?.headers?.['x-trace-id'] || '').trim()) ? String(req.headers['x-trace-id']).trim().toLowerCase() : '');
+  if (traceId) headers['X-Trace-Id'] = traceId;
   const cookie = req?.headers?.cookie;
   if (cookie) headers.Cookie = String(cookie);
   const authorization = req?.headers?.authorization;

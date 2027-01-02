@@ -13,6 +13,7 @@ import {
   buildProvenanceEnvelopeFromActor,
   UntrustedServiceUrlError,
 } from '../../packages/shared-config/index.js';
+import { getCurrentTraceContext } from '../../packages/shared-runtime/index.js';
 
 export class LoanTreasuryFeedError extends Error {
   constructor(message, status = 502, code = 'TREASURY_FEED_UNAVAILABLE', details = null) {
@@ -26,6 +27,9 @@ export class LoanTreasuryFeedError extends Error {
 
 function copyForwardedAuthHeaders(req) {
   const headers = {};
+  const traceId = getCurrentTraceContext()?.traceId
+    || (/^[a-f0-9]{32}$/i.test(String(req?.headers?.['x-trace-id'] || '').trim()) ? String(req.headers['x-trace-id']).trim().toLowerCase() : '');
+  if (traceId) headers['X-Trace-Id'] = traceId;
   const cookie = req?.headers?.cookie;
   if (cookie) headers.Cookie = String(cookie);
   const authorization = req?.headers?.authorization;

@@ -8,6 +8,7 @@
  */
 
 import { assertTrustedServiceUrl } from '../../../packages/shared-config/index.js';
+import { getCurrentTraceContext } from '../../../packages/shared-runtime/index.js';
 import { resolveCanonicalModuleId } from '../shared/module-registry.js';
 
 export const SUBLEDGER_CONTROL_BALANCE_TARGETS = Object.freeze({
@@ -176,7 +177,9 @@ export async function fetchSubledgerControlBalances({
     ...(explicitEntityId ? { 'X-Entity-Id': explicitEntityId } : {}),
     ...(resolvedGuid ? { 'X-Module-Guid': resolvedGuid } : {}),
     ...(req?.requestId ? { 'X-Request-Id': String(req.requestId) } : {}),
-    ...(req?.headers?.['x-trace-id'] ? { 'X-Trace-Id': String(req.headers['x-trace-id']) } : {}),
+    ...(getCurrentTraceContext()?.traceId
+      ? { 'X-Trace-Id': getCurrentTraceContext().traceId }
+      : (req?.headers?.['x-trace-id'] ? { 'X-Trace-Id': String(req.headers['x-trace-id']) } : {})),
     ...(req?.headers?.['x-system-slug'] ? { 'X-System-Slug': String(req.headers['x-system-slug']) } : {}),
     ...(req?.headers?.authorization ? { Authorization: req.headers.authorization } : {}),
     ...(req?.headers?.cookie ? { Cookie: req.headers.cookie } : {}),

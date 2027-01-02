@@ -13,6 +13,7 @@ import {
   LoanBooksApiError,
 } from '../../../../apps/loans/books-api-client.js';
 import fs from 'node:fs';
+import { createRequestTracing } from '../../../../src/middleware/request-tracing.js';
 import { CROSS_MODULE_ENVELOPE_HEADER } from '../../../../packages/shared-config/index.js';
 
 function invokeRoute(router, method, routePath, req) {
@@ -148,11 +149,15 @@ test('#1033 AC-08.3: Loan hydrates Books ledger/account/journal data through pub
     return { ok: false, status: 404, async json() { return { error: 'not found' }; } };
   };
 
-  const data = await fetchLoanBooksData({
-    req: { headers: { cookie: 'session=loan' } },
-    ledgerId: 1,
-    fetchImpl,
-  });
+  const booksTracing = createRequestTracing();
+  const data = await booksTracing.runWithContext({ traceId: 'd'.repeat(32), context: {} }, () =>
+    fetchLoanBooksData({
+      req: { headers: { cookie: 'session=loan' } },
+      ledgerId: 1,
+      fetchImpl,
+    })
+  );
+  assert.equal(capturedHeaders.every((h) => h['X-Trace-Id'] === 'd'.repeat(32)), true);
   assert.equal(data.ledgers[0].id, 1);
   assert.equal(data.accounts[0].code, '2200');
   assert.equal(data.journalEntries.length, 1);
@@ -253,20 +258,24 @@ test('#1033 AC-08.2: interest-cycle rejects body balances, requires a trusted Tr
   assert.equal(rejected.body.code, 'TREASURY_BODY_BALANCES_FORBIDDEN');
   assert.equal(captured.length, 0);
 
-  const feed = await fetchTreasuryDailyBalances({
-    req: baseReq,
-    accountId: 7,
-    fromDate: '2026-11-01',
-    toDate: '2026-11-02',
-    glAccountId: 31,
-    ledgerId: 1,
-    entityId: 'entity-a',
-    facilityId: 12,
-    moduleGuid: '11111111-2222-4333-8444-555555555555',
-    fetchImpl,
-  });
+  const feedTracing = createRequestTracing();
+  const feed = await feedTracing.runWithContext({ traceId: 'e'.repeat(32), context: {} }, () =>
+    fetchTreasuryDailyBalances({
+      req: baseReq,
+      accountId: 7,
+      fromDate: '2026-11-01',
+      toDate: '2026-11-02',
+      glAccountId: 31,
+      ledgerId: 1,
+      entityId: 'entity-a',
+      facilityId: 12,
+      moduleGuid: '11111111-2222-4333-8444-555555555555',
+      fetchImpl,
+    })
+  );
   assert.equal(feed.daily.length, 2);
   assert.equal(captured.length, 1);
+  assert.equal(captured[0].headers['X-Trace-Id'], 'e'.repeat(32));
   assert.match(captured[0].url, /^http:\/\/127\.0\.0\.1:45678\/treasury\/api\/v1\/accounts\/7\/daily-balances\?/);
   assert.match(String(captured[0].headers[CROSS_MODULE_ENVELOPE_HEADER]), /^v2\./);
   assert.equal(captured[0].headers['X-Entry-Module-Key'], 'entry.loans');

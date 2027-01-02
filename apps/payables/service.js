@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import { dispatchSharedOutbox, attachOutboxProvenance } from '../../packages/shared-outbox/index.js';
 import { withTransaction, utcNowIso } from '../../packages/shared-runtime/index.js';
 import { signModuleDispatchHeader } from '../../packages/shared-config/index.js';
+import { getCurrentTraceContext } from '../../packages/shared-runtime/index.js';
 import {
   PAYABLES_CAPITAL_PURCHASE_CONTRACT_VERSION,
   validatePayablesCapitalPurchaseRequest,
@@ -870,10 +871,12 @@ export function createPayablesService(db) {
     limit = 25,
     ledgerId = null,
     actor = null,
+    traceContext = null,
   } = {}) {
     if (typeof deliverFn !== 'function' && !treasuryBaseUrl) {
       throw new PayablesError('A Payables-to-Treasury operational delivery adapter (deliverFn or treasuryBaseUrl) is required.', 400, 'TREASURY_DELIVERY_ADAPTER_REQUIRED');
     }
+    const dispatchTrace = getCurrentTraceContext() || (traceContext?.traceId ? traceContext : null);
     const pending = db.prepare(`
       SELECT * FROM payables_treasury_handoffs
       WHERE status IN ('pending', 'failed') AND (? IS NULL OR ledger_id = ?)
@@ -906,6 +909,7 @@ export function createPayablesService(db) {
             'X-Entry-Module-Key': 'entry.books.ap',
             'X-Module-Guid': String(moduleGuid || ''),
             'X-Idempotency-Key': row.idempotency_key,
+            ...(dispatchTrace?.traceId ? { 'X-Trace-Id': dispatchTrace.traceId } : {}),
             'X-Entry-Module-Auth': signature,
           };
           const response = await fetchImpl(`${String(treasuryBaseUrl).replace(/\/+$/, '')}/treasury/api/v1/payables-handoffs`, {
@@ -1442,7 +1446,9 @@ export function createPayablesService(db) {
     limit = 25,
     ledgerId = null,
     actor = null,
+    traceContext = null,
   } = {}) {
+    const dispatchTrace = getCurrentTraceContext() || (traceContext?.traceId ? traceContext : null);
     const rows = db
       .prepare(`
         SELECT * FROM payables_capital_purchase_outbox
@@ -1465,6 +1471,7 @@ export function createPayablesService(db) {
         'X-Entry-Module-Key': 'entry.books.ap',
         'X-Module-Guid': String(moduleGuid || ''),
         'X-Idempotency-Key': row.idempotency_key,
+        ...(dispatchTrace?.traceId ? { 'X-Trace-Id': dispatchTrace.traceId } : {}),
         'X-Entry-Module-Auth': sig,
       };
 
