@@ -26,7 +26,7 @@ This specification defines Entry's cross-module contract registry, versioned eve
 - **Command contract:** `PROJECT_BILLING_CONTRACT_VERSION = 1.0` defines `PROJECT_BILLING_INVOICE_REQUESTED` (WIP/time/expense/approved milestone lines) and `PROJECT_BILLING_CREDIT_NOTE_REQUESTED`, validated with forbidden-key rejection, source/line uniqueness, customer/project/entity/ledger/date/tax fields and positive cents. Projects reserves selected sources via `billing_request_id`; sources stay UNBILLED while pending.
 - **Signed delivery and receiver:** Projects dispatches signed HMAC + v2 envelope (`producer entry.projects`, `recipient entry.books.ar`, capability `receivables:wip_invoice:create`) to Receivables `POST /api/v1/internal/project-billing-requests`. Receivables validates authority, recipient capability, ledger/entity scope, metadata-derived tax treatment, customer and idempotency; persists `ar_project_billing_receipts`, creates the authoritative AR invoice or full credit memo and returns durable AR document identity. Equal replay returns same identity; conflicting payloads fail closed.
 - **Acknowledgement-gated state:** Invoice acknowledgement marks each reserved source BILLED with authoritative AR invoice number and increments invoiced revenue exactly once. Lost-ack retry replays same invoice. Rejection clears reservation without changing billed state. Credit-note acknowledgement marks original request REVERSED, restores sources UNBILLED and reverses invoiced revenue for reissue; duplicate pending/delivered credits and credit before original Books posting fail closed.
-- **Separation and reconciliation:** AR invoice/credit-memo creation does not emit Books project revenue recognition events (`PROJECT_BILLABLE_WIP_*`/`PROJECT_POC_REVALUED` remain #1039). Source time/expense/milestone subtotal equals AR invoice line total cent-exactly; request/receipt rows reconcile one-to-one with no duplicate AR documents.
+- **Separation and reconciliation:** AR invoice/credit-memo creation does not emit Books project revenue recognition events. `PROJECT_BILLABLE_WIP_*` and `PROJECT_POC_REVALUED` remain a separate Projects-to-Books contract. Source time/expense/milestone subtotal equals AR invoice line total cent-exactly; request/receipt rows reconcile one-to-one with no duplicate AR documents.
 - **Status:** VERIFIED under #1117 AC-02.1/AC-03.1/AC-03.2/AC-04.1 by `test/integration/cross-module/projects-receivables-billing-handoff.test.js` and updated `projects-profitability-service.test.js`.
 
 ## Receivables-to-Books metadata API and reversal contract — #1031
@@ -743,15 +743,15 @@ The Books bridge sends `bookId` and `X-Entity-Id` for Payables. It validates ret
 
 Books tie-out responses include `SCOPE_MISMATCH`, `STALE_DATA` and `SUBLEDGER_UNAVAILABLE` statuses as applicable. Evidence: `test/integration/modules/payables/payables-control-balance-scope.test.js` covers multi-book and multi-ledger service calculations, settlement and return state, pending delivery projection, mounted route errors and Books bridge success and failure paths.
 
-## #1045 reconciliation evidence inventory — 2027-01-02
+## #1045 reconciliation evidence inventory — 2027-01-02 (re-verified 2027-01-03)
 
 | Gate | Evidence |
 |---|---|
 | AC-01 | Claim inventory covers module registry, posting-rules register, assurance record and module specifications. Each candidate claim is classified as stale documentation or verified boundary. |
-| AC-03 | `apps/projects/service.js` emits source-linked cost and WIP/PoC facts; `test/integration/cross-module/projects-books-ac03-production-boundary.test.js` and reconciliation tests pass. CIP commissioning remains owned by #1114. |
-| AC-05 | Module registry assessment records Stock and Loan as implemented/verified from closed issue evidence. Remaining partial/unverified statuses map to open module issues. Control-role catalogue explicitly excludes Stock, Investments, Projects, Assets and Tax candidates. |
-| AC-06 | Posting-rules register and this conformance record carry exact evidence and corrected schema counts. Canonical module registry updated only for evidenced Stock and Loan status. |
-| AC-07 | Residual gaps map uniquely to #1114, #1349, #1039, #1040 and #1037; #1116 Projects-Stock material attribution and #1117 Projects-Receivables billing are implemented and verified. No duplicate gap issue was created. |
+| AC-03 | `apps/projects/service.js` emits source-linked cost and WIP/PoC facts; `test/integration/cross-module/projects-books-ac03-production-boundary.test.js` and reconciliation tests pass. CIP commissioning is verified and closed under #1114; billable WIP invoicing is verified under #1117. |
+| AC-05 | Current module registry records Receivables, Payables, Lease, Loan, Stock, Assets and Projects as implemented/verified. Core, Books, Payroll, Treasury, Tax and Investments remain partial/unverified with their evidence owners. Control-role catalogue explicitly excludes Stock, Investments, Projects, Assets and Tax candidates. |
+| AC-06 | Posting-rules register and this conformance record carry exact evidence and current counts: 89 event names and 92 exact registrations after #1208 and PR #1454. Canonical module registry reflects evidence-backed status changes. |
+| AC-07 | Residual gaps map uniquely to #1349 (Projects borrowing-cost capitalisation), #1040 (Investments), #1037 (Tax), #1427 (Projects cost correction/reversal) and #1436 (conformance). #1114, #1116, #1117 and #1039 are verified/closed. No duplicate gap issue was created. |
 
 ## #1041 cross-module posting and reconciliation assurance verification — 2027-01-02
 
