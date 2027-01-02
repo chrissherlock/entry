@@ -496,6 +496,7 @@ export function createPayablesService(db) {
     requireThreeWayMatch = false,
     emitOutboxOnMatch = true,
     ledgerId = 1,
+    lines = [],
     actor = null,
   } = {}) {
     const normInv = normalizeInvoiceNumber(invoiceNumber);
@@ -530,6 +531,91 @@ export function createPayablesService(db) {
     if (!Number.isSafeInteger(total)) {
       throw new PayablesError('Supplier invoice gross amount exceeds the supported integer-cent range.', 400, 'INVALID_INVOICE_AMOUNTS');
     }
+    if (lines !== undefined && lines !== null && !Array.isArray(lines)) {
+      throw new PayablesError('Supplier invoice lines must be an array.', 400, 'INVALID_INVOICE_LINES');
+    }
+    const rawLines = Array.isArray(lines) ? lines : [];
+    const plannedLines = [];
+    if (rawLines.length > 0) {
+      const seenLineNos = new Set();
+      let lineNetSum = 0;
+      let lineTaxSum = 0;
+      for (const rawLine of rawLines) {
+        if (!rawLine || typeof rawLine !== 'object' || Array.isArray(rawLine)) {
+          throw new PayablesError('Each supplier invoice line must be an object.', 400, 'INVALID_INVOICE_LINES');
+        }
+        const lineNo = Number(rawLine.lineNo);
+        const lineAmount = Number(rawLine.amountCents);
+        const lineTax = Number(rawLine.taxCents ?? 0);
+        if (!Number.isSafeInteger(lineNo) || lineNo <= 0 || seenLineNos.has(lineNo)) {
+          throw new PayablesError('Invoice lineNo values must be unique positive integers.', 400, 'INVALID_INVOICE_LINE_NUMBER');
+        }
+        if (!Number.isSafeInteger(lineAmount) || lineAmount <= 0 || !Number.isSafeInteger(lineTax) || lineTax < 0) {
+          throw new PayablesError('Invoice line amountCents must be positive and taxCents non-negative integer cents.', 400, 'INVALID_INVOICE_LINE_AMOUNTS');
+        }
+        const gross = lineAmount + lineTax;
+        if (!Number.isSafeInteger(gross)) {
+          throw new PayablesError('Invoice line gross amount exceeds the supported integer-cent range.', 400, 'INVALID_INVOICE_LINE_AMOUNTS');
+        }
+        if (rawLine.allocations !== undefined && rawLine.allocations !== null && !Array.isArray(rawLine.allocations)) {
+          throw new PayablesError('Invoice line allocations must be an array.', 400, 'INVALID_PROJECT_COST_ALLOCATIONS');
+        }
+        const rawAllocations = Array.isArray(rawLine.allocations) ? rawLine.allocations : [];
+        const allocations = [];
+        if (rawAllocations.length > 0) {
+          const seenTargets = new Set();
+          let allocationSum = 0;
+          for (const rawAllocation of rawAllocations) {
+            if (!rawAllocation || typeof rawAllocation !== 'object' || Array.isArray(rawAllocation)) {
+              throw new PayablesError('Each project/WBS allocation must be an object.', 400, 'INVALID_PROJECT_COST_ALLOCATIONS');
+            }
+            const projectId = Number(rawAllocation.projectId);
+            const wbsElementId = Number(rawAllocation.wbsElementId);
+            const amount = Number(rawAllocation.amountCents);
+            if (!Number.isSafeInteger(projectId) || projectId <= 0 || !Number.isSafeInteger(wbsElementId) || wbsElementId <= 0) {
+              throw new PayablesError('Allocation projectId and wbsElementId must be positive integers.', 400, 'INVALID_PROJECT_COST_ALLOCATIONS');
+            }
+            if (!Number.isSafeInteger(amount) || amount <= 0 || !Number.isSafeInteger(allocationSum + amount)) {
+              throw new PayablesError('Allocation amountCents must be a positive integer-cent amount.', 400, 'INVALID_PROJECT_COST_ALLOCATIONS');
+            }
+            const targetKey = `${projectId}:${wbsElementId}`;
+            if (seenTargets.has(targetKey)) {
+              throw new PayablesError('A line cannot contain duplicate project/WBS allocations.', 422, 'DUPLICATE_PROJECT_COST_ALLOCATION');
+            }
+            seenTargets.add(targetKey);
+            allocationSum += amount;
+            allocations.push({
+              projectId,
+              wbsElementId,
+              amountCents: amount,
+              description: String(rawAllocation.description || rawLine.description || '').trim(),
+            });
+          }
+          if (allocationSum !== gross) {
+            throw new PayablesError('Invoice line project/WBS allocations must sum exactly to the line gross amount.', 422, 'INVOICE_LINE_ALLOCATION_MISMATCH');
+          }
+        }
+        seenLineNos.add(lineNo);
+        lineNetSum += lineAmount;
+        lineTaxSum += lineTax;
+        plannedLines.push({
+          lineNo,
+          description: String(rawLine.description || '').trim(),
+          amountCents: lineAmount,
+          taxCents: lineTax,
+          isAbnormalRework: Boolean(rawLine.isAbnormalRework),
+          allocations,
+          grossCents: gross,
+        });
+      }
+      if (lineNetSum !== sub || lineTaxSum !== tax) {
+        throw new PayablesError('Invoice line net and tax totals must equal the invoice header amounts.', 422, 'INVOICE_LINE_TOTAL_MISMATCH');
+      }
+    }
+    const supplierRow = db.prepare(
+      'SELECT id, default_currency AS currency FROM payables_suppliers WHERE id = ? AND book_id = ?'
+    ).get(Number(supplierId), String(bookId));
+    const invoiceCurrency = String(supplierRow?.currency || 'AUD').trim().toUpperCase();
 
     return withTransaction(db, () => {
       let matchStatus = 'UNMATCHED';
@@ -627,6 +713,65 @@ export function createPayablesService(db) {
         VALUES (?, 'CAPTURED', ?, ?)
       `).run(invId, capturedBy, JSON.stringify({ matchStatus, varianceCents: matchVarianceCents }));
 
+      const persistedLines = [];
+      const persistedAllocations = [];
+      const effectiveDate = String(invoiceDate).slice(0, 10);
+      for (const line of plannedLines) {
+        const lineInfo = db.prepare(`
+          INSERT INTO payables_invoice_lines (
+            invoice_id, line_no, description, amount_cents, tax_cents, is_abnormal_rework
+          ) VALUES (?, ?, ?, ?, ?, ?)
+        `).run(
+          invId,
+          line.lineNo,
+          line.description,
+          line.amountCents,
+          line.taxCents,
+          line.isAbnormalRework ? 1 : 0
+        );
+        const lineId = Number(lineInfo.lastInsertRowid);
+        persistedLines.push({
+          id: lineId,
+          invoiceId: invId,
+          lineNo: line.lineNo,
+          description: line.description,
+          amountCents: line.amountCents,
+          taxCents: line.taxCents,
+          grossCents: line.grossCents,
+          isAbnormalRework: line.isAbnormalRework,
+          allocations: [],
+        });
+        for (const allocation of line.allocations) {
+          const idemKey = `ap_pca_${invId}_${lineId}_${allocation.projectId}_${allocation.wbsElementId}`;
+          const allocationInfo = db.prepare(`
+            INSERT INTO payables_project_cost_allocations (
+              idempotency_key, allocation_kind, invoice_id, invoice_line_id,
+              project_id, wbs_element_id, entity_id, ledger_id, amount_cents,
+              currency, tax_treatment, effective_date, is_abnormal_rework,
+              description, status
+            ) VALUES (?, 'COST', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+          `).run(
+            idemKey,
+            invId,
+            lineId,
+            allocation.projectId,
+            allocation.wbsElementId,
+            String(bookId),
+            Number(ledgerId),
+            allocation.amountCents,
+            invoiceCurrency,
+            treatment,
+            effectiveDate,
+            line.isAbnormalRework ? 1 : 0,
+            allocation.description
+          );
+          const allocationRow = db.prepare('SELECT * FROM payables_project_cost_allocations WHERE id = ?').get(Number(allocationInfo.lastInsertRowid));
+          const mappedAllocation = mapProjectCostAllocation(allocationRow);
+          persistedAllocations.push(mappedAllocation);
+          persistedLines[persistedLines.length - 1].allocations.push(mappedAllocation);
+        }
+      }
+
       for (const alloc of plannedReceiptAllocations) {
         db.prepare(`
           INSERT INTO payables_invoice_receipt_allocations (invoice_id, receipt_id, purchase_order_id, allocated_cents, status)
@@ -676,6 +821,8 @@ export function createPayablesService(db) {
           .get(invId),
         matchVarianceCents,
         outboxEvent,
+        lines: persistedLines,
+        projectAllocations: persistedAllocations,
       };
     });
   }
@@ -2504,6 +2651,310 @@ export function createPayablesService(db) {
     };
   }
 
+  function mapProjectCostAllocation(row) {
+    if (!row) return null;
+    const id = Number(row.id);
+    const kind = row.allocation_kind;
+    return {
+      id,
+      idempotencyKey: row.idempotency_key,
+      allocationKind: kind,
+      sourceAllocationId: kind === 'REVERSAL' ? `ap_rev_${id}` : `ap_cost_${id}`,
+      reversesAllocationId: row.reverses_allocation_id ? Number(row.reverses_allocation_id) : null,
+      invoiceId: Number(row.invoice_id),
+      invoiceLineId: Number(row.invoice_line_id),
+      projectId: Number(row.project_id),
+      wbsElementId: Number(row.wbs_element_id),
+      entityId: row.entity_id,
+      ledgerId: Number(row.ledger_id),
+      amountCents: Number(row.amount_cents),
+      currency: row.currency,
+      taxTreatment: row.tax_treatment,
+      effectiveDate: row.effective_date,
+      isAbnormalRework: Boolean(row.is_abnormal_rework),
+      description: row.description,
+      reason: row.reason,
+      status: row.status,
+      projectCostEntryId: row.project_cost_entry_id ? Number(row.project_cost_entry_id) : null,
+      projectCostOutboxEventId: row.project_cost_outbox_event_id ? Number(row.project_cost_outbox_event_id) : null,
+      reversalProjectCostEntryId: row.reversal_project_cost_entry_id ? Number(row.reversal_project_cost_entry_id) : null,
+      reversalProjectOutboxEventId: row.reversal_project_outbox_event_id ? Number(row.reversal_project_outbox_event_id) : null,
+      attempts: Number(row.attempts || 0),
+      lastError: row.last_error || '',
+      deliveredAt: row.delivered_at || null,
+      createdAt: row.created_at,
+    };
+  }
+
+  function listInvoiceLines(invoiceId) {
+    const invId = Number(invoiceId);
+    const invoice = db.prepare('SELECT id FROM payables_invoices WHERE id = ?').get(invId);
+    if (!invoice) throw new PayablesError(`Supplier invoice #${invoiceId} not found.`, 404, 'INVOICE_NOT_FOUND');
+    const allocations = db.prepare(
+      'SELECT * FROM payables_project_cost_allocations WHERE invoice_id = ? ORDER BY id ASC'
+    ).all(invId).map(mapProjectCostAllocation);
+    const byLine = new Map();
+    for (const allocation of allocations) {
+      if (!byLine.has(allocation.invoiceLineId)) byLine.set(allocation.invoiceLineId, []);
+      byLine.get(allocation.invoiceLineId).push(allocation);
+    }
+    return db.prepare(
+      'SELECT * FROM payables_invoice_lines WHERE invoice_id = ? ORDER BY line_no ASC'
+    ).all(invId).map((row) => {
+      const lineId = Number(row.id);
+      const amountCents = Number(row.amount_cents);
+      const taxCents = Number(row.tax_cents);
+      return {
+        id: lineId,
+        invoiceId: invId,
+        lineNo: Number(row.line_no),
+        description: row.description,
+        amountCents,
+        taxCents,
+        grossCents: amountCents + taxCents,
+        isAbnormalRework: Boolean(row.is_abnormal_rework),
+        allocations: byLine.get(lineId) || [],
+        createdAt: row.created_at,
+      };
+    });
+  }
+
+  function listProjectCostAllocations({ invoiceId = null, status = '', ledgerId = null } = {}) {
+    const cleanStatus = String(status || '').trim();
+    const rows = db.prepare(`
+      SELECT * FROM payables_project_cost_allocations
+      WHERE (? IS NULL OR invoice_id = ?)
+        AND (? IS NULL OR ledger_id = ?)
+        AND (? = '' OR status = ?)
+      ORDER BY id ASC
+    `).all(
+      invoiceId === null || invoiceId === undefined ? null : Number(invoiceId),
+      invoiceId === null || invoiceId === undefined ? null : Number(invoiceId),
+      ledgerId === null || ledgerId === undefined ? null : Number(ledgerId),
+      ledgerId === null || ledgerId === undefined ? null : Number(ledgerId),
+      cleanStatus,
+      cleanStatus
+    );
+    return rows.map(mapProjectCostAllocation);
+  }
+
+  function reverseInvoiceProjectCostAllocations({ invoiceId, reason, actorId = 'system', effectiveDate = null, ledgerId = null } = {}) {
+    const invoice = db.prepare('SELECT * FROM payables_invoices WHERE id = ?').get(Number(invoiceId));
+    if (!invoice) throw new PayablesError(`Supplier invoice #${invoiceId} not found.`, 404, 'INVOICE_NOT_FOUND');
+    if (ledgerId !== null && ledgerId !== undefined && Number(invoice.ledger_id) !== Number(ledgerId)) {
+      throw new PayablesError('Invoice is outside the authorized ledger context.', 403, 'INVOICE_LEDGER_SCOPE_MISMATCH');
+    }
+    const cleanReason = String(reason || '').trim();
+    if (!cleanReason) {
+      throw new PayablesError('A reason is required to reverse project cost allocations.', 400, 'PROJECT_COST_REVERSAL_REASON_REQUIRED');
+    }
+    const deliveredCosts = db.prepare(
+      "SELECT * FROM payables_project_cost_allocations WHERE invoice_id = ? AND allocation_kind = 'COST' AND status = 'delivered' ORDER BY id ASC"
+    ).all(Number(invoice.id));
+    if (deliveredCosts.length === 0) {
+      throw new PayablesError('No delivered project cost allocations exist for reversal.', 409, 'NO_DELIVERED_PROJECT_COST_ALLOCATIONS');
+    }
+    return withTransaction(db, () => {
+      const created = [];
+      const reversalEffectiveDate = String(effectiveDate || utcNowIso().slice(0, 10)).slice(0, 10);
+      for (const cost of deliveredCosts) {
+        const existing = db.prepare(
+          "SELECT * FROM payables_project_cost_allocations WHERE allocation_kind = 'REVERSAL' AND reverses_allocation_id = ?"
+        ).get(Number(cost.id));
+        if (existing) continue;
+        const idemKey = `ap_pcr_${cost.id}`;
+        const info = db.prepare(`
+          INSERT INTO payables_project_cost_allocations (
+            idempotency_key, allocation_kind, reverses_allocation_id, invoice_id,
+            invoice_line_id, project_id, wbs_element_id, entity_id, ledger_id,
+            amount_cents, currency, tax_treatment, effective_date, is_abnormal_rework,
+            description, reason, status
+          ) VALUES (?, 'REVERSAL', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+        `).run(
+          idemKey,
+          Number(cost.id),
+          Number(cost.invoice_id),
+          Number(cost.invoice_line_id),
+          Number(cost.project_id),
+          Number(cost.wbs_element_id),
+          cost.entity_id,
+          Number(cost.ledger_id),
+          Number(cost.amount_cents),
+          cost.currency,
+          cost.tax_treatment,
+          reversalEffectiveDate,
+          Number(cost.is_abnormal_rework),
+          cost.description,
+          cleanReason
+        );
+        created.push(mapProjectCostAllocation(
+          db.prepare('SELECT * FROM payables_project_cost_allocations WHERE id = ?').get(Number(info.lastInsertRowid))
+        ));
+      }
+      const reversals = db.prepare(
+        "SELECT * FROM payables_project_cost_allocations WHERE invoice_id = ? AND allocation_kind = 'REVERSAL' ORDER BY id ASC"
+      ).all(Number(invoice.id)).map(mapProjectCostAllocation);
+      return {
+        invoiceId: Number(invoice.id),
+        createdCount: created.length,
+        reversals,
+        created,
+        idempotentReplay: created.length === 0,
+      };
+    });
+  }
+
+  function dispatchProjectCostAllocations(projectsService, { actor = null, ledgerId = null, invoiceId = null } = {}) {
+    if (
+      !projectsService ||
+      typeof projectsService.receiveSupplierInvoiceCost !== 'function' ||
+      typeof projectsService.reverseSupplierInvoiceCost !== 'function'
+    ) {
+      throw new PayablesError(
+        'A mounted Entry.Projects cost service is required for project cost allocation dispatch.',
+        503,
+        'PROJECTS_COST_SERVICE_UNAVAILABLE'
+      );
+    }
+    const rows = db.prepare(`
+      SELECT * FROM payables_project_cost_allocations
+      WHERE status = 'pending'
+        AND (? IS NULL OR ledger_id = ?)
+        AND (? IS NULL OR invoice_id = ?)
+      ORDER BY id ASC
+    `).all(
+      ledgerId === null || ledgerId === undefined ? null : Number(ledgerId),
+      ledgerId === null || ledgerId === undefined ? null : Number(ledgerId),
+      invoiceId === null || invoiceId === undefined ? null : Number(invoiceId),
+      invoiceId === null || invoiceId === undefined ? null : Number(invoiceId)
+    );
+    const delivered = [];
+    const failed = [];
+    for (const row of rows) {
+      const allocation = mapProjectCostAllocation(row);
+      try {
+        const invoice = db.prepare('SELECT * FROM payables_invoices WHERE id = ?').get(Number(row.invoice_id));
+        if (!invoice) throw new PayablesError(`Supplier invoice #${row.invoice_id} not found.`, 404, 'INVOICE_NOT_FOUND');
+        if (Number(invoice.ledger_id) !== Number(row.ledger_id)) {
+          throw new PayablesError('Invoice ledger does not match the allocation ledger.', 409, 'INVOICE_LEDGER_SCOPE_MISMATCH');
+        }
+        if (invoice.approval_status !== 'APPROVED' || !['MATCHED', 'WAIVED'].includes(String(invoice.match_status))) {
+          throw new PayablesError('Only an approved matched or waived supplier invoice can deliver project costs.', 409, 'INVOICE_NOT_APPROVED_FOR_PROJECT_COST');
+        }
+        const booksEventId = Number(invoice.books_event_id);
+        if (invoice.posting_status !== 'POSTED' || !Number.isSafeInteger(booksEventId) || booksEventId <= 0) {
+          throw new PayablesError('Supplier invoice must be posted to Books before project cost delivery.', 409, 'INVOICE_BOOKS_SOURCE_PENDING');
+        }
+        let result;
+        if (row.allocation_kind === 'COST') {
+          result = projectsService.receiveSupplierInvoiceCost({
+            sourceSystem: 'entry.books.ap',
+            sourceAllocationId: allocation.sourceAllocationId,
+            sourceVersion: 1,
+            sourceInvoiceId: Number(invoice.id),
+            sourceLineId: Number(row.invoice_line_id),
+            sourceBooksEventId: String(booksEventId),
+            projectId: Number(row.project_id),
+            wbsElementId: Number(row.wbs_element_id),
+            amountCents: Number(row.amount_cents),
+            currency: row.currency,
+            taxTreatment: row.tax_treatment,
+            effectiveDate: row.effective_date,
+            description: row.description,
+            isAbnormalRework: Boolean(row.is_abnormal_rework),
+            bookId: row.entity_id,
+            ledgerId: Number(row.ledger_id),
+            actor,
+          });
+          const costEntryId = Number(result?.costEntryId);
+          const outboxEventId = Number(result?.outboxEvent?.outboxEventId);
+          if (!Number.isSafeInteger(costEntryId) || costEntryId <= 0 || !Number.isSafeInteger(outboxEventId) || outboxEventId <= 0) {
+            throw new PayablesError('Projects did not return a valid cost entry and outbox acknowledgement.', 502, 'PROJECTS_COST_ACK_INVALID');
+          }
+          db.prepare(`
+            UPDATE payables_project_cost_allocations
+            SET status = 'delivered', project_cost_entry_id = ?, project_cost_outbox_event_id = ?,
+                attempts = attempts + 1, last_error = '', delivered_at = ?
+            WHERE id = ? AND status = 'pending'
+          `).run(costEntryId, outboxEventId, utcNowIso(), Number(row.id));
+          delivered.push({
+            allocationId: Number(row.id),
+            sourceAllocationId: allocation.sourceAllocationId,
+            allocationKind: 'COST',
+            status: 'delivered',
+            projectCostEntryId: costEntryId,
+            projectCostOutboxEventId: outboxEventId,
+            idempotentReplay: Boolean(result.idempotentReplay),
+          });
+        } else {
+          const originalId = Number(row.reverses_allocation_id);
+          const original = db.prepare('SELECT * FROM payables_project_cost_allocations WHERE id = ?').get(originalId);
+          if (!original) throw new PayablesError('Original project cost allocation was not found.', 404, 'PROJECT_COST_ALLOCATION_NOT_FOUND');
+          result = projectsService.reverseSupplierInvoiceCost({
+            sourceSystem: 'entry.books.ap',
+            sourceAllocationId: `ap_cost_${originalId}`,
+            reversalAllocationId: allocation.sourceAllocationId,
+            sourceInvoiceId: Number(invoice.id),
+            sourceLineId: Number(row.invoice_line_id),
+            sourceBooksEventId: String(booksEventId),
+            reason: row.reason,
+            effectiveDate: row.effective_date,
+            ledgerId: Number(row.ledger_id),
+            actor,
+          });
+          const reversalEntryId = Number(result?.reversalCostEntryId ?? result?.costEntryId);
+          const reversalOutboxId = Number(result?.outboxEvent?.outboxEventId);
+          if (!Number.isSafeInteger(reversalEntryId) || reversalEntryId <= 0 || !Number.isSafeInteger(reversalOutboxId) || reversalOutboxId <= 0) {
+            throw new PayablesError('Projects did not return a valid reversal cost entry and outbox acknowledgement.', 502, 'PROJECTS_COST_ACK_INVALID');
+          }
+          db.prepare(`
+            UPDATE payables_project_cost_allocations
+            SET status = 'delivered', project_cost_entry_id = ?, project_cost_outbox_event_id = ?,
+                attempts = attempts + 1, last_error = '', delivered_at = ?
+            WHERE id = ? AND status = 'pending'
+          `).run(reversalEntryId, reversalOutboxId, utcNowIso(), Number(row.id));
+          db.prepare(`
+            UPDATE payables_project_cost_allocations
+            SET reversal_project_cost_entry_id = ?, reversal_project_outbox_event_id = ?, attempts = attempts + 1
+            WHERE id = ?
+          `).run(reversalEntryId, reversalOutboxId, originalId);
+          delivered.push({
+            allocationId: Number(row.id),
+            sourceAllocationId: allocation.sourceAllocationId,
+            allocationKind: 'REVERSAL',
+            reversesAllocationId: originalId,
+            status: 'delivered',
+            projectCostEntryId: reversalEntryId,
+            projectCostOutboxEventId: reversalOutboxId,
+            idempotentReplay: Boolean(result.idempotentReplay),
+          });
+        }
+      } catch (err) {
+        const message = String(err?.message || 'Project cost allocation delivery failed.').slice(0, 1000);
+        db.prepare(`
+          UPDATE payables_project_cost_allocations
+          SET attempts = attempts + 1, last_error = ?, status = 'pending'
+          WHERE id = ?
+        `).run(message, Number(row.id));
+        failed.push({
+          allocationId: Number(row.id),
+          sourceAllocationId: allocation.sourceAllocationId,
+          allocationKind: allocation.allocationKind,
+          status: 'pending',
+          errorCode: err?.code || 'PROJECT_COST_ALLOCATION_DISPATCH_FAILED',
+          error: message,
+        });
+      }
+    }
+    return {
+      processedCount: rows.length,
+      deliveredCount: delivered.length,
+      failedCount: failed.length,
+      delivered,
+      failed,
+    };
+  }
+
   return {
     createSupplier,
     getSupplierBankDetails,
@@ -2538,5 +2989,10 @@ export function createPayablesService(db) {
     getControlBalances,
     getApAgeing,
     getSupplierStatement,
+    mapProjectCostAllocation,
+    listInvoiceLines,
+    listProjectCostAllocations,
+    reverseInvoiceProjectCostAllocations,
+    dispatchProjectCostAllocations,
   };
 }

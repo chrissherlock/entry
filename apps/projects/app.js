@@ -118,7 +118,11 @@ export function createProjectsApp({ express, dataDir, inMemory = false, resolveS
   router.post('/api/v1/projects', authMw, (req, res) => {
     try {
       const validated = parseCreateProjectBody(req.body ?? {});
-      res.status(201).json({ project: getContext(req).service.createProject(validated) });
+      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : 1;
+      res.status(201).json({ project: getContext(req).service.createProject({
+        ...validated,
+        ledgerId: Number.isSafeInteger(ledgerId) && ledgerId > 0 ? ledgerId : 1,
+      }) });
     } catch (err) {
       handleError(res, req, err);
     }
@@ -425,6 +429,8 @@ export function createProjectsApp({ express, dataDir, inMemory = false, resolveS
       res.json({ profitability });
     } catch (err) { handleError(res, req, err); }
   });
+
+  router.getServiceForRequest = (req) => getContext(req).service;
 
   router.closeAll = () => {
     for (const { projectsDb } of dbCache.values()) {

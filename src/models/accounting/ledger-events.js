@@ -447,6 +447,24 @@ export function ensureLedgerEventsSchema(db) {
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
       UNIQUE (entity_id, ledger_id, correction_id, replay_id, affected_issue_movement_id)
     );
+    CREATE TABLE IF NOT EXISTS project_cost_allocation_links (
+      id                            INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id                     INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE RESTRICT,
+      source_books_event_id         INTEGER NOT NULL REFERENCES ledger_events_inbox(id) ON DELETE RESTRICT,
+      project_cost_event_id         INTEGER NOT NULL UNIQUE REFERENCES ledger_events_inbox(id) ON DELETE RESTRICT,
+      original_books_event_id       INTEGER REFERENCES ledger_events_inbox(id) ON DELETE RESTRICT,
+      allocation_identity           TEXT NOT NULL DEFAULT '',
+      project_id                    INTEGER NOT NULL,
+      wbs_element_id                INTEGER NOT NULL,
+      amount_cents                  INTEGER NOT NULL CHECK (amount_cents > 0),
+      signed_amount_cents           INTEGER NOT NULL,
+      is_reversal                   INTEGER NOT NULL DEFAULT 0 CHECK (is_reversal IN (0, 1)),
+      status                        TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'REVERSED')),
+      reversed_by_books_event_id    INTEGER REFERENCES ledger_events_inbox(id) ON DELETE RESTRICT,
+      created_at                    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_project_cost_allocation_source
+      ON project_cost_allocation_links(ledger_id, source_books_event_id);
   `);
 
   const settlementColumns = new Set(db.prepare('PRAGMA table_info(treasury_ar_receipt_settlements)').all().map((column) => column.name));
@@ -2295,6 +2313,188 @@ export function createLedgerEventsService(db, ledger) {
     return lines;
   }
 
+  function resolveProjectCostAllocationPosting(ledgerId, payload = {}) {
+    const amountCents = parsePositiveCents(
+      payload.amountCents !== undefined ? payload.amountCents : payload.amount,
+      'Event amount'
+    );
+    const amountDec = formatCentsToDecimal(amountCents);
+    const resolveOwnedProjectAccount = (preferredTypes, namePattern, label) => {
+      const accounts = ledger.listAccounts(ledgerId).filter((account) => !account.isArchived);
+      const owned = accounts.filter((account) =>
+        preferredTypes.includes(account.type) &&
+        account.isControlAccount &&
+        String(account.ownerModuleKey || '').toLowerCase() === 'entry.projects' &&
+        namePattern.test(`${account.code} ${account.name}`)
+      );
+      if (owned.length > 0) return owned[0];
+      return resolveAccountByIdOrFallback(ledgerId, null, preferredTypes, namePattern, label);
+    };
+
+    const originalEventId = payload.originalEventId ? String(payload.originalEventId).trim() : '';
+    const isSupplierCostReversal = Boolean(originalEventId) &&
+      payload.sourceModuleKey === 'entry.books.ap' &&
+      /(^|:)ap_rev_/.test(`${payload.allocationIdentity || ''} ${payload.sourceRecordRef || ''}`);
+    if (isSupplierCostReversal) {
+      const originalKey = originalEventId;
+      let originalEvent = db.prepare(
+        `SELECT id, ledger_id AS ledgerId, journal_entry_id AS journalEntryId,
+                event_type AS eventType, idempotency_key AS idempotencyKey
+         FROM ledger_events_inbox WHERE idempotency_key = ?`
+      ).get(originalKey);
+      if (!originalEvent && /^\d+$/.test(originalKey)) {
+        originalEvent = db.prepare(
+          `SELECT id, ledger_id AS ledgerId, journal_entry_id AS journalEntryId,
+                  event_type AS eventType, idempotency_key AS idempotencyKey
+           FROM ledger_events_inbox WHERE id = ?`
+        ).get(Number(originalKey));
+      }
+      if (!originalEvent || Number(originalEvent.ledgerId) !== Number(ledgerId) || originalEvent.eventType !== 'PROJECT_COST_ALLOCATED') {
+        throw new LedgerError('Project cost allocation reversal target was not found in this ledger.', 404, 'PROJECT_COST_ALLOCATION_ORIGINAL_NOT_FOUND', { originalEventId: originalKey, nonRetryable: true });
+      }
+      const originalLink = db.prepare(
+        'SELECT * FROM project_cost_allocation_links WHERE project_cost_event_id = ? AND ledger_id = ?'
+      ).get(Number(originalEvent.id), Number(ledgerId));
+      if (!originalLink) {
+        throw new LedgerError('Project cost allocation reversal target has no allocation link.', 404, 'PROJECT_COST_ALLOCATION_ORIGINAL_NOT_FOUND', { originalEventId: originalKey, nonRetryable: true });
+      }
+      if (originalLink.status !== 'ACTIVE') {
+        throw new LedgerError('Project cost allocation was already reversed.', 409, 'PROJECT_COST_ALLOCATION_ALREADY_REVERSED', { originalEventId: originalKey, nonRetryable: true });
+      }
+      if (Number(originalLink.amount_cents) !== amountCents) {
+        throw new LedgerError('Project cost allocation reversal amount does not match the original allocation.', 422, 'PROJECT_COST_ALLOCATION_REVERSAL_MISMATCH', { expectedAmountCents: Number(originalLink.amount_cents), actualAmountCents: amountCents, nonRetryable: true });
+      }
+      const originalLines = db.prepare(
+        'SELECT account_id AS accountId, debit_cents AS debitCents, credit_cents AS creditCents FROM journal_lines WHERE entry_id = ? ORDER BY id ASC'
+      ).all(Number(originalEvent.journalEntryId));
+      if (originalLines.length < 2) {
+        throw new LedgerError('Original project cost allocation journal is unavailable for reversal.', 409, 'PROJECT_COST_ALLOCATION_ORIGINAL_JOURNAL_MISSING', { nonRetryable: true });
+      }
+      return {
+        lines: originalLines.map((line) => ({
+          accountId: Number(line.accountId),
+          debit: formatCentsToDecimal(Number(line.creditCents)),
+          credit: formatCentsToDecimal(Number(line.debitCents)),
+        })),
+        allocationData: {
+          action: 'REVERSE',
+          originalLinkId: Number(originalLink.id),
+          originalBooksEventId: Number(originalEvent.id),
+          sourceBooksEventId: Number(originalLink.source_books_event_id),
+          projectId: Number(originalLink.project_id),
+          wbsElementId: Number(originalLink.wbs_element_id),
+          amountCents,
+          allocationIdentity: String(payload.allocationIdentity || ''),
+        },
+      };
+    }
+
+    const sourceId = Number(payload.sourceBooksEventId);
+    if (!Number.isSafeInteger(sourceId) || sourceId <= 0) {
+      throw new LedgerError('Project sourceBooksEventId must identify an accepted Books ledger event.', 422, 'PROJECT_SOURCE_POSTING_REQUIRED', { nonRetryable: true });
+    }
+    const sourceEvent = db.prepare(
+      `SELECT id, ledger_id AS ledgerId, journal_entry_id AS journalEntryId, event_type AS eventType
+       FROM ledger_events_inbox WHERE id = ? AND ledger_id = ?`
+    ).get(sourceId, Number(ledgerId));
+    if (!sourceEvent) {
+      throw new LedgerError('Project source books event was not found in this ledger.', 409, 'PROJECT_SOURCE_POSTING_NOT_FOUND', { sourceBooksEventId: sourceId, nonRetryable: true });
+    }
+    const sourceLines = db.prepare(
+      `SELECT jl.account_id AS accountId, jl.debit_cents AS debitCents, jl.credit_cents AS creditCents,
+              a.code, a.name, a.type, a.is_active AS isActive
+       FROM journal_lines jl JOIN accounts a ON a.id = jl.account_id
+       WHERE jl.entry_id = ? ORDER BY jl.id ASC`
+    ).all(Number(sourceEvent.journalEntryId));
+    const debitLines = sourceLines.filter((line) => Number(line.debitCents) > 0);
+    const isTaxLine = (line) => Number(line.type) !== undefined && /input\s+tax|gst\s+paid|tax\s+receivable|vat\s+receivable/i.test(`${line.code} ${line.name}`);
+    let costDebitLines = debitLines.filter((line) => line.type === 'expense' && !isTaxLine(line));
+    if (costDebitLines.length === 0) costDebitLines = debitLines.filter((line) => !isTaxLine(line));
+    let sourceExpenseLine = costDebitLines.length === 1
+      ? costDebitLines[0]
+      : costDebitLines.find((line) => Number(line.debitCents) === amountCents);
+    if (sourceEvent.eventType !== 'PAYABLES_INVOICE_POSTED' && !sourceExpenseLine) {
+      sourceExpenseLine = costDebitLines[0] || null;
+    }
+    if (!sourceExpenseLine) {
+      throw new LedgerError('Project source posting does not contain an identifiable source cost line.', 409, 'PROJECT_SOURCE_COST_LINE_NOT_FOUND', { sourceBooksEventId: sourceId, nonRetryable: true });
+    }
+    const sourceTaxLines = debitLines.filter((line) => Number(line.accountId) !== Number(sourceExpenseLine.accountId) && isTaxLine(line));
+    const sourceTaxCents = sourceTaxLines.reduce((sum, line) => sum + Number(line.debitCents), 0);
+    const sourceExpenseCents = Number(sourceExpenseLine.debitCents);
+    const sourceGrossCents = sourceEvent.eventType === 'PAYABLES_INVOICE_POSTED'
+      ? sourceExpenseCents + sourceTaxCents
+      : sourceExpenseCents;
+    if (sourceEvent.eventType !== 'PAYABLES_INVOICE_POSTED' && amountCents !== sourceExpenseCents) {
+      throw new LedgerError('Project allocation amount does not match the recognised source cost amount.', 422, 'PROJECT_SOURCE_AMOUNT_MISMATCH', { expectedAmountCents: sourceExpenseCents, actualAmountCents: amountCents, nonRetryable: true });
+    }
+    const enforceCumulativeCap = sourceEvent.eventType === 'PAYABLES_INVOICE_POSTED' || payload.sourceModuleKey === 'entry.books.ap';
+    const priorRow = db.prepare(
+      `SELECT COALESCE(SUM(signed_amount_cents), 0) AS allocatedCents
+       FROM project_cost_allocation_links
+       WHERE ledger_id = ? AND source_books_event_id = ?`
+    ).get(Number(ledgerId), sourceId);
+    const priorAllocated = Number(priorRow?.allocatedCents || 0);
+    if (enforceCumulativeCap && priorAllocated + amountCents > sourceGrossCents) {
+      throw new LedgerError(
+        'Project cost allocations exceed the recognised source supplier cost.',
+        422,
+        'PROJECT_COST_ALLOCATION_EXCEEDS_SOURCE',
+        { sourceBooksEventId: sourceId, sourceCostCents: sourceGrossCents, alreadyAllocatedCents: priorAllocated, requestedCents: amountCents, nonRetryable: true }
+      );
+    }
+    if (payload.allocationIdentity) {
+      const duplicateIdentity = db.prepare(
+        `SELECT id FROM project_cost_allocation_links
+         WHERE ledger_id = ? AND allocation_identity = ? AND is_reversal = 0 AND status = 'ACTIVE'`
+      ).get(Number(ledgerId), String(payload.allocationIdentity));
+      if (duplicateIdentity) {
+        throw new LedgerError('A project cost allocation with this allocationIdentity already exists.', 409, 'PROJECT_COST_ALLOCATION_IDENTITY_CONFLICT', { allocationIdentity: String(payload.allocationIdentity), nonRetryable: true });
+      }
+    }
+    let projectAccount;
+    if (payload.effectiveTreatment === 'CAPITALIZE_TO_CIP') {
+      projectAccount = resolveOwnedProjectAccount(['asset'], /project\s*(wip|cip)|work\s+in\s+progress|capital\s+work/i, 'Project CIP / WIP Asset Account');
+    } else if (payload.effectiveTreatment === 'ACCUMULATE_CLIENT_WIP') {
+      projectAccount = resolveOwnedProjectAccount(['asset'], /contract\s+asset|client\s+wip|work\s+in\s+progress|wip/i, 'Client Billable WIP / Contract Asset Account');
+    } else {
+      projectAccount = resolveAccountByIdOrFallback(ledgerId, null, ['expense'], /project\s+cost|job\s*cost|cost\s+of\s+sales/i, 'Project Cost Expense Account');
+    }
+    const start = enforceCumulativeCap ? Math.max(0, priorAllocated) : 0;
+    const expenseCoveredBefore = Math.min(start, sourceExpenseCents);
+    const expenseCoveredAfter = Math.min(start + amountCents, sourceExpenseCents);
+    const creditExpenseCents = Math.max(0, expenseCoveredAfter - expenseCoveredBefore);
+    const taxCoveredBefore = Math.min(Math.max(0, start - sourceExpenseCents), sourceTaxCents);
+    const taxCoveredAfter = Math.min(Math.max(0, start + amountCents - sourceExpenseCents), sourceTaxCents);
+    const creditTaxCents = Math.max(0, taxCoveredAfter - taxCoveredBefore);
+    if (creditExpenseCents + creditTaxCents !== amountCents) {
+      throw new LedgerError('Project allocation source split does not reconcile to the allocation amount.', 422, 'PROJECT_COST_ALLOCATION_SOURCE_SPLIT_MISMATCH', { nonRetryable: true });
+    }
+    const lines = [
+      { accountId: Number(projectAccount.id), debit: amountDec, credit: '0' },
+    ];
+    if (creditExpenseCents > 0) {
+      lines.push({ accountId: Number(sourceExpenseLine.accountId), debit: '0', credit: formatCentsToDecimal(creditExpenseCents) });
+    }
+    if (creditTaxCents > 0) {
+      if (sourceTaxLines.length !== 1) {
+        throw new LedgerError('Taxable supplier cost allocation requires one identifiable input-tax source line.', 409, 'PROJECT_SOURCE_TAX_LINE_NOT_FOUND', { nonRetryable: true });
+      }
+      lines.push({ accountId: Number(sourceTaxLines[0].accountId), debit: '0', credit: formatCentsToDecimal(creditTaxCents) });
+    }
+    return {
+      lines,
+      allocationData: {
+        action: 'ALLOCATE',
+        sourceBooksEventId: sourceId,
+        projectId: Number(payload.projectId),
+        wbsElementId: Number(payload.wbsElementId),
+        amountCents,
+        allocationIdentity: String(payload.allocationIdentity || ''),
+      },
+    };
+  }
+
   function buildPostingLinesForEvent(ledgerId, eventType, payload = {}, context = {}) {
     if (eventType === 'LOAN_LIABILITY_RECLASSIFIED') {
       return buildLoanReclassificationLines(ledgerId, payload, context);
@@ -2866,26 +3066,7 @@ export function createLedgerEventsService(db, ledger) {
           { accountId: creditAcc.id, debit: '0', credit: amountDec },
         ];
       }
-      const { sourceAccount } = resolveProjectSourceCostLine(payload.sourceBooksEventId, amountCents);
-      if (payload.effectiveTreatment === 'CAPITALIZE_TO_CIP') {
-        const cipAcc = resolveProjectOwnedAccount(['asset'], /project\s*(wip|cip)|work\s+in\s+progress|capital\s+work/i, 'Project CIP / WIP Asset Account');
-        return [
-          { accountId: cipAcc.id, debit: amountDec, credit: '0' },
-          { accountId: sourceAccount.accountId, debit: '0', credit: amountDec },
-        ];
-      }
-      if (payload.effectiveTreatment === 'ACCUMULATE_CLIENT_WIP') {
-        const wipAcc = resolveProjectOwnedAccount(['asset'], /contract\s+asset|client\s+wip|work\s+in\s+progress|wip/i, 'Client Billable WIP / Contract Asset Account');
-        return [
-          { accountId: wipAcc.id, debit: amountDec, credit: '0' },
-          { accountId: sourceAccount.accountId, debit: '0', credit: amountDec },
-        ];
-      }
-      const expenseAcc = resolveAccountByIdOrFallback(ledgerId, null, ['expense'], /project.*cost|job\s+cost|cost\s+of\s+sales|expense/i, 'Project Cost Expense Account');
-      return [
-        { accountId: expenseAcc.id, debit: amountDec, credit: '0' },
-        { accountId: sourceAccount.accountId, debit: '0', credit: amountDec },
-      ];
+      return resolveProjectCostAllocationPosting(ledgerId, payload).lines;
     }
 
     if (eventType === 'PROJECT_BILLABLE_WIP_ACCUMULATED') {
@@ -3475,6 +3656,7 @@ export function createLedgerEventsService(db, ledger) {
         let stockMovementReversalData = null;
         let stockCostRevaluationData = null;
         let projectCipAssetData = null;
+        let projectCostAllocationData = null;
         let ruleDesc = '';
         const taxLineMetadata = [];
         const lineTaxAllocations = [];
@@ -4012,6 +4194,10 @@ export function createLedgerEventsService(db, ledger) {
             externalRef: cleanRef,
             role: String(payload?.role || '*').toUpperCase(),
           });
+        } else if (cleanType === 'PROJECT_COST_ALLOCATED' && payload.sourceBooksEventId) {
+          const resolvedProjectCost = resolveProjectCostAllocationPosting(resolvedLedger.id, payload);
+          lines = resolvedProjectCost.lines;
+          projectCostAllocationData = resolvedProjectCost.allocationData;
         } else {
           lines = buildPostingLinesForEvent(resolvedLedger.id, cleanType, payload, { entityId: cleanEntity, effectiveDate: validDate, eventVersion });
         }
@@ -4202,6 +4388,53 @@ export function createLedgerEventsService(db, ledger) {
           );
 
         const booksEventId = Number(info.lastInsertRowid);
+        if (projectCostAllocationData) {
+          if (projectCostAllocationData.action === 'ALLOCATE') {
+            db.prepare(`
+              INSERT INTO project_cost_allocation_links (
+                ledger_id, source_books_event_id, project_cost_event_id, allocation_identity,
+                project_id, wbs_element_id, amount_cents, signed_amount_cents, is_reversal, status, created_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 'ACTIVE', ?)
+            `).run(
+              Number(resolvedLedger.id),
+              Number(projectCostAllocationData.sourceBooksEventId),
+              booksEventId,
+              projectCostAllocationData.allocationIdentity,
+              Number(projectCostAllocationData.projectId),
+              Number(projectCostAllocationData.wbsElementId),
+              Number(projectCostAllocationData.amountCents),
+              Number(projectCostAllocationData.amountCents),
+              utcNowIso()
+            );
+          } else if (projectCostAllocationData.action === 'REVERSE') {
+            db.prepare(`
+              INSERT INTO project_cost_allocation_links (
+                ledger_id, source_books_event_id, project_cost_event_id, original_books_event_id,
+                allocation_identity, project_id, wbs_element_id, amount_cents, signed_amount_cents,
+                is_reversal, status, created_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'ACTIVE', ?)
+            `).run(
+              Number(resolvedLedger.id),
+              Number(projectCostAllocationData.sourceBooksEventId),
+              booksEventId,
+              Number(projectCostAllocationData.originalBooksEventId),
+              projectCostAllocationData.allocationIdentity,
+              Number(projectCostAllocationData.projectId),
+              Number(projectCostAllocationData.wbsElementId),
+              Number(projectCostAllocationData.amountCents),
+              -Number(projectCostAllocationData.amountCents),
+              utcNowIso()
+            );
+            const updatedOriginal = db.prepare(`
+              UPDATE project_cost_allocation_links
+              SET status = 'REVERSED', reversed_by_books_event_id = ?
+              WHERE id = ? AND status = 'ACTIVE'
+            `).run(booksEventId, Number(projectCostAllocationData.originalLinkId));
+            if (Number(updatedOriginal.changes) !== 1) {
+              throw new LedgerError('Project cost allocation was already reversed by another event.', 409, 'PROJECT_COST_ALLOCATION_ALREADY_REVERSED', { nonRetryable: true });
+            }
+          }
+        }
         if (stockMovementReversalData) {
           db.prepare(`
             INSERT INTO stock_inventory_event_reversals (

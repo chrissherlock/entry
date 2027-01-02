@@ -45,7 +45,7 @@ The v1 payload currently emitted by `recordCostEntry()` lacks source-posting ide
 
 ### 2.4 Explicit exclusions
 
-- Payables supplier-invoice line attribution remains owned by #1115.
+- Payables supplier-invoice line attribution is delivered by #1115 through the accepted Payables→Projects cost contract; it supplies source evidence to `PROJECT_COST_ALLOCATED` v2 without changing Books ownership of AP posting and reclassification.
 - Stock issue/consumption attribution remains owned by #1116.
 - Assets/CIP commissioning remains owned by #1114.
 - Payroll source-cost attribution remains with its owning Payroll integration.

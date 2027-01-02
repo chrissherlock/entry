@@ -2932,14 +2932,17 @@ export function createApp(dbOrCatalog, options = {}) {
   delete stockAppOpts.resolveEntryLedger;
   const stockApp = createStockApp(stockAppOpts);
   const payrollApp = createPayrollApp({ ...erpAppOpts, requestTracing });
-  const payablesApp = createPayablesApp(producerIdentityOpts);
-  const receivablesApp = createReceivablesApp(producerIdentityOpts);
-  const taxApp = createTaxApp(erpAppOpts);
   const assetsApp = createAssetsApp(producerIdentityOpts);
   const projectsApp = createProjectsApp({
     ...producerIdentityOpts,
     resolveAssetsService: (req) => assetsApp.getServiceForRequest(req),
   });
+  const payablesApp = createPayablesApp({
+    ...producerIdentityOpts,
+    resolveProjectsService: (req) => projectsApp.getServiceForRequest(req),
+  });
+  const receivablesApp = createReceivablesApp(producerIdentityOpts);
+  const taxApp = createTaxApp(erpAppOpts);
   const investmentsApp = createInvestmentsApp(producerIdentityOpts);
   const leasingApp = createLeasingRouter({
     ...producerIdentityOpts,

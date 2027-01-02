@@ -491,6 +491,48 @@ export function ensurePayablesSchema(db) {
       payload_json TEXT NOT NULL DEFAULT '{}',
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
+    CREATE TABLE IF NOT EXISTS payables_invoice_lines (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      invoice_id INTEGER NOT NULL REFERENCES payables_invoices(id) ON DELETE RESTRICT,
+      line_no INTEGER NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      tax_cents INTEGER NOT NULL DEFAULT 0 CHECK (tax_cents >= 0),
+      is_abnormal_rework INTEGER NOT NULL DEFAULT 0 CHECK (is_abnormal_rework IN (0, 1)),
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (invoice_id, line_no)
+    );
+    CREATE TABLE IF NOT EXISTS payables_project_cost_allocations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      allocation_kind TEXT NOT NULL DEFAULT 'COST' CHECK (allocation_kind IN ('COST', 'REVERSAL')),
+      reverses_allocation_id INTEGER REFERENCES payables_project_cost_allocations(id) ON DELETE RESTRICT,
+      invoice_id INTEGER NOT NULL REFERENCES payables_invoices(id) ON DELETE RESTRICT,
+      invoice_line_id INTEGER NOT NULL REFERENCES payables_invoice_lines(id) ON DELETE RESTRICT,
+      project_id INTEGER NOT NULL,
+      wbs_element_id INTEGER NOT NULL,
+      entity_id TEXT NOT NULL DEFAULT 'default',
+      ledger_id INTEGER NOT NULL DEFAULT 1,
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      currency TEXT NOT NULL DEFAULT 'AUD',
+      tax_treatment TEXT NOT NULL DEFAULT 'NONE',
+      effective_date TEXT NOT NULL,
+      is_abnormal_rework INTEGER NOT NULL DEFAULT 0 CHECK (is_abnormal_rework IN (0, 1)),
+      description TEXT NOT NULL DEFAULT '',
+      reason TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'delivered', 'failed')),
+      project_cost_entry_id INTEGER,
+      project_cost_outbox_event_id INTEGER,
+      reversal_project_cost_entry_id INTEGER,
+      reversal_project_outbox_event_id INTEGER,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT NOT NULL DEFAULT '',
+      delivered_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_payables_project_cost_alloc_unique
+      ON payables_project_cost_allocations(invoice_line_id, project_id, wbs_element_id)
+      WHERE allocation_kind = 'COST';
   `);
   const supplierCols = new Set(db.prepare('PRAGMA table_info(payables_suppliers)').all().map((column) => column.name));
   const supplierMigrations = [
