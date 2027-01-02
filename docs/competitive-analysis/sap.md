@@ -192,7 +192,7 @@ The comparison is about product capability, not a claim that every SAP deploymen
 
 Current main `a6e8f4e40ce25bf3d95947e21772089ae403e3e3` now includes [ADR-0041](../adr/0041-business-action-lineage-registry-and-report.md) and the durable [Business Action Lineage and Reporting](../specs/business-action-lineage-and-reporting.md) contract. Entry has a root Business Action ID, append-only evidence pointers, shared Books outbox propagation, a read-only report engine, report-generation audit, per-evidence permission/access-tier filtering and an audit-trail **View action report** entry point.
 
-The subsequent merged [#1127 mounted end-to-end proof](https://github.com/chrissherlock/entry/pull/1410) now exercises real mounted module-to-Books workflows, including Payables outbox delivery, Books inbox/journal reconciliation, audit-report navigation, rejected-request partial reporting, timeout-after-commit replay and Stock reversal correction. This closes the previously outstanding AC-05.1 evidence gap. Treat lineage as verified for the tested representative workflows, not as proof that every module and external integration is universally covered.
+The subsequent merged [#1127 mounted end-to-end proof](https://github.com/chrissherlock/entry/pull/1408) now exercises real mounted module-to-Books workflows, including Payables outbox delivery, Books inbox/journal reconciliation, audit-report navigation, rejected-request partial reporting, timeout-after-commit replay and Stock reversal correction. This closes the previously outstanding AC-05.1 evidence gap. Treat lineage as verified for the tested representative workflows, not as proof that every module and external integration is universally covered.
 
 
 ### Current-main functionality refresh — 2 January 2027
