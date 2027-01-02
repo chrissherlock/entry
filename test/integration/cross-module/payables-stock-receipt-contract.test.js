@@ -91,7 +91,7 @@ test('#1120 AC-03 & AC-04: Mounted Stock -> Payables signed HTTP receipt confirm
       id: 1,
       username: 'ops.user',
       permissions: ['journal.create'],
-      capabilities: ['stock:outbox:release'],
+      capabilities: ['stock:outbox:release', 'stock:movement:create'],
     };
     req.identityContext = { tenantErpGuid: 'tenant-1120' };
     next();

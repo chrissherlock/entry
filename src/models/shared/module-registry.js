@@ -434,11 +434,19 @@ const MODULE_GOVERNANCE = Object.freeze({
     runtimeFactory: 'createStockApp',
     runtimeVariable: 'stockApp',
     capabilityCompleteness: Object.freeze({
-      status: 'partial',
+      status: 'implemented',
       source: 'docs/specs/accounting-posting-rules-register.md',
-      scope: 'Stock and consumables workflows; complete valuation coverage is not claimed.',
+      scope: 'Perpetual inventory lifecycle, FIFO and weighted-average valuation, warehouse and UoM operations, landed cost, stocktake approval, shrinkage, expiry and consumables, Books outbox and tie-out, and action-level route authority.',
     }),
-    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+    verification: Object.freeze({
+      status: 'verified',
+      evidence: Object.freeze([
+        'docs/specs/modules/entry-stock.md',
+        'test/integration/modules/stock/stock-1036-completion.test.js',
+        'test/integration/modules/stock/perpetual-inventory-outbox.test.js',
+        'test/integration/modules/stock/perpetual-inventory-reversal-http.test.js',
+      ]),
+    }),
   },
   'entry.pay': {
     apiVersion: 'v1',

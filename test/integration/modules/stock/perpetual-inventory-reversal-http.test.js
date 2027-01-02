@@ -48,7 +48,7 @@ test('#1202: Stock HTTP reversal creates one compensating movement and Books rev
     id: 2,
     username: 'stock.initiator',
     permissions: ['journal.create'],
-    capabilities: [],
+    capabilities: ['stock:item:manage', 'stock:item:read', 'stock:movement:create'],
   };
   const stockApp = express();
   stockApp.use(express.json());
@@ -150,7 +150,7 @@ test('#1202: Stock HTTP reversal creates one compensating movement and Books rev
   assert.equal(deniedResponse.status, 403);
   assert.equal((await deniedResponse.json()).code, 'MISSING_SUBROLE');
   stockActor.permissions = [];
-  stockActor.capabilities = ['stock:movement:void'];
+  stockActor.capabilities = ['stock:movement:void', 'stock:movement:read', 'stock:movement:lookup', 'stock:item:read'];
 
   let failBeforeBooksCommit = true;
   let loseBooksAcknowledgement = true;
@@ -186,9 +186,9 @@ test('#1202: Stock HTTP reversal creates one compensating movement and Books rev
   assert.equal(reversal.item.totalValueCents, 0);
   assert.ok(reversal.compensatingMovementId);
 
-  // The purchase route retains its existing Books posting permission in this scope;
-  // grant it here so the request reaches and proves the unresolved-correction guard.
-  stockActor.permissions = ['journal.create'];
+  // Grant Stock movement recorder capability so the request reaches and proves the unresolved-correction guard.
+  stockActor.permissions = [];
+  stockActor.capabilities = ['stock:movement:void', 'stock:movement:create', 'stock:movement:read', 'stock:movement:lookup', 'stock:item:read'];
   const blockedReplacement = await fetch(`${baseUrl}/items/${item.id}/purchase`, {
     method: 'POST',
     headers: { ...headers, 'Idempotency-Key': 'stock-e2e-replacement-before-ack-1202' },
@@ -199,7 +199,7 @@ test('#1202: Stock HTTP reversal creates one compensating movement and Books rev
 
   const deniedOutboxRead = await fetch(`${baseUrl}/outbox`, { headers });
   assert.equal(deniedOutboxRead.status, 403);
-  stockActor.capabilities = ['stock:movement:void', 'stock:outbox:read'];
+  stockActor.capabilities = ['stock:movement:void', 'stock:movement:create', 'stock:outbox:read'];
   const permittedOutboxRead = await fetch(`${baseUrl}/outbox`, { headers });
   assert.equal(permittedOutboxRead.status, 200);
   const deniedRecovery = await fetch(`${baseUrl}/inventory-outbox/dispatch`, {
@@ -207,7 +207,7 @@ test('#1202: Stock HTTP reversal creates one compensating movement and Books rev
   });
   assert.equal(deniedRecovery.status, 403);
   assert.equal((await deniedRecovery.json()).code, 'MISSING_SUBROLE');
-  stockActor.capabilities = ['stock:movement:void', 'stock:outbox:release'];
+  stockActor.capabilities = ['stock:movement:void', 'stock:movement:create', 'stock:outbox:release'];
 
   const beforeCommitRetry = await fetch(`${baseUrl}/inventory-outbox/dispatch`, {
     method: 'POST', headers,

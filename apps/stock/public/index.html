@@ -31,7 +31,7 @@
             <button type="button" id="stock-toggle-move-btn" class="btn btn-ghost btn-sm" hidden>Record Movement</button>
           </div>
         </div>
-        <p id="stock-legacy-posting-help" class="muted hidden">Creating items and recording purchases, sales or counts still requires the legacy Books journal.create permission. Stock reversal is separate: an eligible posted movement can be corrected by a Stock Movement Reverser without Books journal authority.</p>
+        <p id="stock-legacy-posting-help" class="muted hidden">Creating items requires the Inventory Item Administrator subrole. Recording purchases, sales, counts and stocktake submissions requires the Stock Movement Recorder subrole. Stock reversal is separate and requires the Stock Movement Reverser subrole.</p>
 
         <form id="stock-item-form" class="hidden" novalidate style="margin-bottom:16px;padding:14px;border:1px solid var(--border);border-radius:10px;">
           <h3 style="margin:0 0 10px;">New Inventory Item</h3>

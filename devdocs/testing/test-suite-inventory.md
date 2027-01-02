@@ -143,6 +143,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/modules/investments/investments-outbox-dispatch-authority.test.js` — #1108 AC-03.2 mounted Investments dispatch authority.
 - `test/integration/modules/investments/investments-control-balance-scope.test.js` — #1126 required book/ledger scope, multi-book isolation, pending outbox scope and Books bridge failure semantics.
 - `test/integration/modules/payables/payables-control-balance-scope.test.js` — #1125 required book/ledger scope, outstanding-liability and pending delivery calculation, mounted route errors and Books bridge failure semantics.
+- `test/integration/modules/stock/stock-1036-completion.test.js` — #1036 sale idempotency, negative-stock guard, stocktake session and approval posting, fractional UoM conversion, ordered warehouse history, action-level route guards and expired-batch FEFO exclusion.
 - `test/integration/modules/projects/projects-outbox-dispatch-authority.test.js` — #1108 AC-03.3 mounted Projects dispatch authority.
 - `test/integration/modules/payables/payables-outbox-dispatch-authority.test.js` — #1108 AC-03.4 mounted Payables dispatch authority.
 - `test/integration/modules/receivables/receivables-outbox-dispatch-authority.test.js` — #1108 AC-03.5 mounted Receivables dispatch authority.

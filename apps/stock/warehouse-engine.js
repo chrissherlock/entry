@@ -79,6 +79,24 @@ export function ensureWarehouseSchema(db) {
       allocations_json TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS stock_warehouse_movements (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      event_type TEXT NOT NULL CHECK (event_type IN ('LOCATION_RECEIPT', 'TRANSFER_DISPATCH', 'TRANSFER_RECEIVE', 'REASON_ADJUSTMENT')),
+      source_ref TEXT NOT NULL,
+      sku TEXT NOT NULL,
+      location_id INTEGER NOT NULL,
+      counterparty_location_id INTEGER,
+      quantity_delta INTEGER NOT NULL,
+      value_delta_cents INTEGER NOT NULL,
+      uom_code TEXT NOT NULL DEFAULT 'EA',
+      lot_number TEXT NOT NULL DEFAULT '',
+      reason_code TEXT,
+      notes TEXT NOT NULL DEFAULT '',
+      occurred_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_stock_warehouse_movements_sku
+      ON stock_warehouse_movements(sku, location_id, id);
   `);
 }
 
@@ -112,12 +130,19 @@ export function createWarehouseEngine(db) {
 
   function convertToBaseUnits(qty, uomCode = 'EA') {
     const q = Number(qty);
-    if (!Number.isInteger(q) || q <= 0) throw new WarehouseError('Quantity must be a positive integer.', 400);
+    if (!Number.isFinite(q) || q <= 0) throw new WarehouseError('Quantity must be greater than zero.', 400);
     const clean = String(uomCode || 'EA').trim().toUpperCase();
-    if (clean === 'EA') return q;
-    const row = db.prepare('SELECT conversion_factor FROM stock_uoms WHERE code = ?').get(clean);
-    if (!row) throw new WarehouseError(`Unknown UoM "${uomCode}". Register it first.`, 400, 'UNKNOWN_UOM');
-    return q * Number(row.conversion_factor);
+    let factor = 1;
+    if (clean !== 'EA') {
+      const row = db.prepare('SELECT conversion_factor FROM stock_uoms WHERE code = ?').get(clean);
+      if (!row) throw new WarehouseError(`Unknown UoM "${uomCode}". Register it first.`, 400, 'UNKNOWN_UOM');
+      factor = Number(row.conversion_factor);
+    }
+    const base = q * factor;
+    if (!Number.isFinite(base) || base <= 0 || Math.abs(base - Math.round(base)) > 1e-9) {
+      throw new WarehouseError('Converted base quantity must be a positive integer.', 400, 'INVALID_UOM_QUANTITY');
+    }
+    return Math.round(base);
   }
 
   function receiveAtLocation({
@@ -129,6 +154,9 @@ export function createWarehouseEngine(db) {
     reorderThreshold = 0,
     lotNumber = '',
     serialNumber = '',
+    sourceRef = '',
+    counterpartyLocationId = null,
+    movementEventType = 'LOCATION_RECEIPT',
   } = {}) {
     const cleanSku = String(sku || '').trim().toUpperCase();
     if (!cleanSku) throw new WarehouseError('sku is required.', 400);
@@ -145,6 +173,14 @@ export function createWarehouseEngine(db) {
          reorder_threshold = CASE WHEN excluded.reorder_threshold > 0 THEN excluded.reorder_threshold ELSE stock_location_balances.reorder_threshold END,
          updated_at = excluded.updated_at`
     ).run(cleanSku, Number(locationId), baseQty, val, Number(reorderThreshold || 0), String(lotNumber || ''), String(serialNumber || ''), now);
+    const cleanUom = String(uomCode || 'EA').trim().toUpperCase();
+    const ref = sourceRef || `stock_location_receipts:${cleanSku}:${Number(locationId)}:${now}`;
+    db.prepare(`
+      INSERT INTO stock_warehouse_movements (
+        event_type, source_ref, sku, location_id, counterparty_location_id,
+        quantity_delta, value_delta_cents, uom_code, lot_number, notes, occurred_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(movementEventType, ref, cleanSku, Number(locationId), counterpartyLocationId === null ? null : Number(counterpartyLocationId), baseQty, val, cleanUom, String(lotNumber || ''), '', now);
     return db
       .prepare('SELECT * FROM stock_location_balances WHERE sku = ? AND location_id = ? AND lot_number = ? AND serial_number = ?')
       .get(cleanSku, Number(locationId), String(lotNumber || ''), String(serialNumber || ''));
@@ -190,7 +226,17 @@ export function createWarehouseEngine(db) {
            VALUES (?, ?, ?, ?, ?, ?, 'IN_TRANSIT', ?)`
         )
         .run(cleanSku, Number(fromLocationId), Number(toLocationId), baseQty, transferValueCents, String(lotNumber || ''), now);
-      return db.prepare('SELECT * FROM stock_transfers WHERE id = ?').get(Number(res.lastInsertRowid));
+      const transferId = Number(res.lastInsertRowid);
+      db.prepare(`
+        INSERT INTO stock_warehouse_movements (
+          event_type, source_ref, sku, location_id, counterparty_location_id,
+          quantity_delta, value_delta_cents, uom_code, lot_number, notes, occurred_at
+        ) VALUES ('TRANSFER_DISPATCH', ?, ?, ?, ?, ?, ?, ?, ?, '', ?)
+      `).run(
+        `stock_transfers:${transferId}:dispatch`, cleanSku, Number(fromLocationId), Number(toLocationId),
+        -baseQty, -transferValueCents, String(uomCode || 'EA').trim().toUpperCase(), String(lotNumber || ''), now
+      );
+      return db.prepare('SELECT * FROM stock_transfers WHERE id = ?').get(transferId);
     });
   }
 
@@ -207,6 +253,9 @@ export function createWarehouseEngine(db) {
         uomCode: 'EA',
         totalCostCents: tr.transfer_value_cents,
         lotNumber: tr.lot_number,
+        sourceRef: `stock_transfers:${tr.id}:receive`,
+        counterpartyLocationId: tr.from_location_id,
+        movementEventType: 'TRANSFER_RECEIVE',
       });
       db.prepare("UPDATE stock_transfers SET status = 'RECEIVED', received_at = ? WHERE id = ?").run(now, tr.id);
       return db.prepare('SELECT * FROM stock_transfers WHERE id = ?').get(tr.id);
@@ -247,7 +296,14 @@ export function createWarehouseEngine(db) {
            VALUES (?, ?, ?, ?, ?, ?, ?)`
         )
         .run(cleanSku, Number(locationId), reason, qd, vd, String(notes || ''), now);
-      return db.prepare('SELECT * FROM stock_reason_adjustments WHERE id = ?').get(Number(res.lastInsertRowid));
+      const adjustmentId = Number(res.lastInsertRowid);
+      db.prepare(`
+        INSERT INTO stock_warehouse_movements (
+          event_type, source_ref, sku, location_id, quantity_delta, value_delta_cents,
+          reason_code, notes, occurred_at
+        ) VALUES ('REASON_ADJUSTMENT', ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(`stock_reason_adjustments:${adjustmentId}`, cleanSku, Number(locationId), qd, vd, reason, String(notes || ''), now);
+      return db.prepare('SELECT * FROM stock_reason_adjustments WHERE id = ?').get(adjustmentId);
     });
   }
 
@@ -334,6 +390,43 @@ export function createWarehouseEngine(db) {
     return { onHandCents: onHand, inTransitCents: inTransit, totalInventoryCents: onHand + inTransit };
   }
 
+  function listWarehouseMovements({ sku = null, locationId = null } = {}) {
+    const cleanSku = sku ? String(sku).trim().toUpperCase() : null;
+    const locId = locationId ? Number(locationId) : null;
+    const rows = db.prepare(`
+      SELECT m.id, m.event_type AS eventType, m.source_ref AS sourceRef, m.sku,
+             m.location_id AS locationId, l.code AS locationCode,
+             m.counterparty_location_id AS counterpartyLocationId, cl.code AS counterpartyLocationCode,
+             m.quantity_delta AS quantityDelta, m.value_delta_cents AS valueDeltaCents,
+             m.uom_code AS uomCode, m.lot_number AS lotNumber, m.reason_code AS reasonCode,
+             m.notes, m.occurred_at AS occurredAt
+      FROM stock_warehouse_movements m
+      LEFT JOIN stock_locations l ON l.id = m.location_id
+      LEFT JOIN stock_locations cl ON cl.id = m.counterparty_location_id
+      ORDER BY m.id ASC
+    `).all();
+    return rows
+      .filter((r) => (!cleanSku || r.sku === cleanSku) && (!locId || Number(r.locationId) === locId))
+      .map((r) => ({
+        type: r.eventType,
+        sourceRef: r.sourceRef,
+        movementId: Number(r.id),
+        sku: r.sku,
+        locationId: Number(r.locationId),
+        locationCode: r.locationCode,
+        counterpartyLocationId: r.counterpartyLocationId === null ? null : Number(r.counterpartyLocationId),
+        counterpartyLocationCode: r.counterpartyLocationCode || null,
+        quantityDelta: Number(r.quantityDelta),
+        valueDeltaCents: Number(r.valueDeltaCents),
+        uomCode: r.uomCode,
+        lotNumber: r.lotNumber,
+        reasonCode: r.reasonCode || null,
+        notes: r.notes || '',
+        occurredAt: r.occurredAt,
+        immutable: true,
+      }));
+  }
+
   return {
     createLocation,
     registerUom,
@@ -345,5 +438,6 @@ export function createWarehouseEngine(db) {
     allocateLandedCost,
     getReorderAlerts,
     getTotalValuationSummary,
+    listWarehouseMovements,
   };
 }

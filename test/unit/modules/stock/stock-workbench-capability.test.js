@@ -37,12 +37,14 @@ test('Stock correction uses an accessible in-page form rather than raw browser d
 });
 
 
-test('Stock reversal-only users do not see legacy Books-gated posting controls', () => {
+test('Stock posting controls require Stock action capabilities, not legacy Books journal permission', () => {
   assert.match(stockHtml, /id="stock-toggle-item-btn"[^>]*hidden/);
   assert.match(stockHtml, /id="stock-toggle-move-btn"[^>]*hidden/);
   assert.match(stockHtml, /stock-legacy-posting-help/);
-  assert.match(stockWorkbench, /capabilitySet\.has\('books:journal:create'\)/);
-  assert.match(stockWorkbench, /itemToggleButton\.hidden = !canPostBooksJournal/);
-  assert.match(stockWorkbench, /movementToggleButton\.hidden = !canPostBooksJournal/);
-  assert.match(stockWorkbench, /if \(canPostBooksJournal\) \{/);
+  assert.match(stockWorkbench, /capabilitySet\.has\('stock:item:manage'\)/);
+  assert.match(stockWorkbench, /capabilitySet\.has\('stock:movement:create'\)/);
+  assert.match(stockWorkbench, /itemToggleButton\.hidden = !canManageItems/);
+  assert.match(stockWorkbench, /movementToggleButton\.hidden = !canRecordMovement/);
+  assert.match(stockWorkbench, /if \(canManageStock\) \{/);
+  assert.doesNotMatch(stockWorkbench, /books:journal:create/);
 });
