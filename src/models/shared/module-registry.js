@@ -395,11 +395,24 @@ const MODULE_GOVERNANCE = Object.freeze({
     legacyPackagePaths: Object.freeze(['apps/leases']),
     legacyRuntimeMountPaths: Object.freeze(['/leases']),
     capabilityCompleteness: Object.freeze({
-      status: 'partial',
+      status: 'implemented',
       source: 'docs/specs/accounting-posting-rules-register.md',
-      scope: 'Lease lifecycle and event-specific accounting workflows.',
+      scope: 'Commercial and novated lease lifecycle, AASB 16/IFRS 16/ASC 842 measurement, vehicle tax and classification evidence, Payroll acknowledgements, Books posting contracts, reconciliation and action-level route authority; production Leasing→Assets ROU register wiring remains with #1113.',
     }),
-    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+    verification: Object.freeze({
+      status: 'verified',
+      evidence: Object.freeze([
+        'docs/specs/modules/entry-lease.md',
+        'test/unit/modules/leasing/leasing-accounting.test.js',
+        'test/unit/modules/leasing/novated-lease-engine.test.js',
+        'test/integration/modules/leasing/leasing-remediation-tier1.test.js',
+        'test/integration/modules/leasing/leasing-remediation-tier2.test.js',
+        'test/integration/modules/leasing/novated-packaging-profile.test.js',
+        'test/integration/modules/leasing/leasing-remediation-phase6-kestrel.test.js',
+        'test/integration/cross-module/leasing-books-posting-contract-e2e.test.js',
+        'test/integration/cross-module/commercial-leasing-workflow.test.js',
+      ]),
+    }),
   },
   'entry.loan': {
     apiVersion: 'v1',
