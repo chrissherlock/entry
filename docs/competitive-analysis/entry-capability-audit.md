@@ -267,7 +267,7 @@ Source-backed lifecycle includes lease acceptance/commencement, schedules, modif
 Representative tests:
 - `test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js`
 - `test/integration/cross-module/entry-erp-leases-extraction.test.js`
-- Lease-specific accounting and migration suites in `test/integration/modules/leases/` and `test/migrations/modules/leases/` (see test inventory).
+- The available cross-module integration evidence includes `test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js` and `test/integration/cross-module/entry-erp-leases-extraction.test.js`; module-level completeness remains unverified.
 
 Qualification:
 - Legacy event handlers are not proof that every event is emitted by a current producer. Payroll deductions and packaging-pool movements have distinct operational and accounting meanings; do not infer an employer GL posting from operational profile records.
