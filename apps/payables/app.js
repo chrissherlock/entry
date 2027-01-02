@@ -31,6 +31,7 @@ export function createPayablesApp({
   requireAppAccess = null,
   requireSubrole = null, requireCapabilityNode = null,
   getLedgerId,
+  resolveProjectsService = null,
   resolveModuleGuid = (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: Boolean(req?.system?.erpGuid) }),
 } = {}) {
   const router = express.Router();
@@ -538,6 +539,68 @@ export function createPayablesApp({
         reason: req.body?.reason || '',
         ledgerId,
       }));
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/invoices/:id/lines', authMw, (req, res) => {
+    try {
+      res.json({ lines: getContext(req).service.listInvoiceLines(req.params.id) });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/project-cost-allocations', authMw, (req, res) => {
+    try {
+      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : null;
+      if (typeof getLedgerId === 'function' && (!Number.isSafeInteger(ledgerId) || ledgerId <= 0)) {
+        return res.status(403).json({ error: 'An authorized ledger context is required for Payables project cost allocations.', code: 'PAYABLES_LEDGER_CONTEXT_REQUIRED' });
+      }
+      res.json({
+        allocations: getContext(req).service.listProjectCostAllocations({
+          invoiceId: req.query.invoiceId ?? null,
+          status: req.query.status || '',
+          ledgerId: Number.isSafeInteger(ledgerId) && ledgerId > 0 ? ledgerId : null,
+        }),
+      });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/project-cost-allocations/dispatch', authMw, (req, res) => {
+    try {
+      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : 1;
+      if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+        return res.status(403).json({ error: 'An authorized ledger context is required for project cost delivery.', code: 'PAYABLES_LEDGER_CONTEXT_REQUIRED' });
+      }
+      const projectsService = typeof resolveProjectsService === 'function' ? resolveProjectsService(req) : null;
+      res.json(getContext(req).service.dispatchProjectCostAllocations(projectsService, {
+        actor: req.user,
+        ledgerId,
+        invoiceId: req.body?.invoiceId ?? req.query.invoiceId ?? null,
+      }));
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/invoices/:id/project-cost-allocations/reverse', authMw, (req, res) => {
+    try {
+      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : 1;
+      if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+        return res.status(403).json({ error: 'An authorized ledger context is required for project cost reversal.', code: 'PAYABLES_LEDGER_CONTEXT_REQUIRED' });
+      }
+      const result = getContext(req).service.reverseInvoiceProjectCostAllocations({
+        invoiceId: req.params.id,
+        reason: req.body?.reason || '',
+        actorId: req.user?.username || req.user?.id || 'system',
+        effectiveDate: req.body?.effectiveDate || null,
+        ledgerId,
+      });
+      res.status(result.idempotentReplay ? 200 : 201).json(result);
     } catch (err) {
       handleError(res, req, err);
     }

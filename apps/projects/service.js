@@ -99,7 +99,7 @@ export function createProjectsService(db) {
       const amount = Math.round(Number(payload.amountCents || 0));
       if (row.eventType === 'PROJECT_COST_ALLOCATED') {
         if (['CAPITALIZE_TO_CIP', 'ACCUMULATE_CLIENT_WIP'].includes(payload.effectiveTreatment)) {
-          add('PROJECT_WIP', amount, row.status, row.projectId);
+          add('PROJECT_WIP', payload.originalEventId ? -amount : amount, row.status, row.projectId);
         }
       } else if (row.eventType === 'PROJECT_BILLABLE_WIP_ACCUMULATED') {
         add('PROJECT_WIP', amount, row.status, row.projectId);
@@ -140,7 +140,8 @@ export function createProjectsService(db) {
           SELECT id, book_id AS bookId, project_code AS projectCode, name,
                  profile_type AS profileType, accounting_track AS accountingTrack,
                  revenue_method AS revenueMethod, contract_value_cents AS contractValueCents,
-                 budget_total_cents AS budgetTotalCents, status, linked_asset_id AS linkedAssetId
+                 budget_total_cents AS budgetTotalCents, status, linked_asset_id AS linkedAssetId,
+                 ledger_id AS ledgerId
           FROM projects WHERE id = ?
         `)
         .get(Number(id)) || null
@@ -291,15 +292,20 @@ export function createProjectsService(db) {
     revenueMethod = 'NONE',
     contractValueCents = 0,
     budgetTotalCents = 0,
+    ledgerId = 1,
   } = {}) {
     if (!String(name || '').trim()) throw new ProjectsError('Project name is required.', 400, 'PROJECT_NAME_REQUIRED');
     const code = String(projectCode || `PRJ-${crypto.randomBytes(3).toString('hex').toUpperCase()}`).trim();
+    const cleanLedgerId = Number(ledgerId);
+    if (!Number.isSafeInteger(cleanLedgerId) || cleanLedgerId <= 0) {
+      throw new ProjectsError('A valid ledgerId is required for a project.', 400, 'INVALID_LEDGER_ID');
+    }
     const info = db
       .prepare(`
         INSERT INTO projects (
           book_id, project_code, name, profile_type, accounting_track,
-          revenue_method, contract_value_cents, budget_total_cents
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          revenue_method, contract_value_cents, budget_total_cents, ledger_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       .run(
         String(bookId),
@@ -309,7 +315,8 @@ export function createProjectsService(db) {
         String(accountingTrack).toUpperCase(),
         String(revenueMethod).toUpperCase(),
         Math.max(0, Math.round(Number(contractValueCents || 0))),
-        Math.max(0, Math.round(Number(budgetTotalCents || 0)))
+        Math.max(0, Math.round(Number(budgetTotalCents || 0))),
+        cleanLedgerId
       );
     return getProject(Number(info.lastInsertRowid));
   }
@@ -506,6 +513,7 @@ export function createProjectsService(db) {
     allocationRevision = 1,
     correctionOfEventId = null,
     correctionSequence = 0,
+    isReversal = false,
   } = {}) {
     const project = getProject(projectId);
     if (!project) throw new ProjectsError(`Project #${projectId} not found.`, 404, 'PROJECT_NOT_FOUND');
@@ -560,14 +568,15 @@ export function createProjectsService(db) {
           is_abnormal_rework, effective_treatment, description,
           currency, source_module_key, source_record_ref, source_books_event_id,
           allocation_identity, allocation_revision, idempotency_key, request_hash,
-          correction_of_event_id, correction_sequence
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          correction_of_event_id, correction_sequence, is_reversal
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         project.id, wbs.id, cleanCostType, cleanDate, amt,
         isAbnormalRework ? 1 : 0, effectiveTreatment, String(description || ''),
         cleanCurrencyValue, v2 ? String(sourceModuleKey) : 'entry.books', v2 ? String(sourceRecordRef) : `project_cost_entries:${project.id}`,
         v2 ? String(sourceBooksEventId) : '', v2 ? cleanIdem : '', Number(allocationRevision) || 1,
-        v2 ? cleanIdem : null, requestHash, correctionOfEventId || null, Number(correctionSequence) || 0
+        v2 ? cleanIdem : null, requestHash, correctionOfEventId || null, Number(correctionSequence) || 0,
+        isReversal ? 1 : 0
       );
       const entryId = Number(info.lastInsertRowid);
       let outboxEvent = null;
@@ -762,11 +771,18 @@ export function createProjectsService(db) {
       .prepare('SELECT baseline_budget_cents AS budget, percent_complete_bps AS pct FROM wbs_elements WHERE project_id = ?')
       .all(project.id);
     const actualCostCents = Number(
-      db.prepare('SELECT COALESCE(SUM(amount_cents), 0) AS s FROM project_cost_entries WHERE project_id = ?').get(project.id).s
+      db.prepare(`
+        SELECT COALESCE(SUM(amount_cents), 0) AS s FROM project_cost_entries
+        WHERE project_id = ? AND is_reversal = 0 AND reversed_by_cost_entry_id IS NULL
+      `).get(project.id).s
     );
     const cipCostCents = Number(
       db
-        .prepare("SELECT COALESCE(SUM(amount_cents), 0) AS s FROM project_cost_entries WHERE project_id = ? AND effective_treatment = 'CAPITALIZE_TO_CIP'")
+        .prepare(`
+          SELECT COALESCE(SUM(amount_cents), 0) AS s FROM project_cost_entries
+          WHERE project_id = ? AND effective_treatment = 'CAPITALIZE_TO_CIP'
+            AND is_reversal = 0 AND reversed_by_cost_entry_id IS NULL
+        `)
         .get(project.id).s
     );
 
@@ -956,6 +972,7 @@ export function createProjectsService(db) {
              description
       FROM project_cost_entries
       WHERE project_id = ? AND effective_treatment = 'CAPITALIZE_TO_CIP'
+        AND is_reversal = 0 AND reversed_by_cost_entry_id IS NULL
         AND wbs_element_id IN (${placeholders})
       ORDER BY id ASC
     `).all(Number(project.id), ...wbsIds);
@@ -1279,6 +1296,288 @@ export function createProjectsService(db) {
     };
   }
 
+  function mapSupplierCostLink(row) {
+    if (!row) return null;
+    return {
+      id: Number(row.id),
+      sourceSystem: row.source_system,
+      sourceAllocationId: row.source_allocation_id,
+      sourceVersion: Number(row.source_version),
+      sourceInvoiceId: row.source_invoice_id,
+      sourceLineId: row.source_line_id,
+      sourceBooksEventId: row.source_books_event_id,
+      projectId: Number(row.project_id),
+      wbsElementId: Number(row.wbs_element_id),
+      bookId: row.book_id,
+      ledgerId: Number(row.ledger_id),
+      amountCents: Number(row.amount_cents),
+      currency: row.currency,
+      taxTreatment: row.tax_treatment,
+      effectiveDate: row.effective_date,
+      isAbnormalRework: Boolean(row.is_abnormal_rework),
+      description: row.description,
+      payloadHash: row.payload_hash,
+      costEntryId: Number(row.cost_entry_id),
+      outboxEventId: Number(row.outbox_event_id),
+      status: row.status,
+      reversalSourceAllocationId: row.reversal_source_allocation_id || null,
+      reversalCostEntryId: row.reversal_cost_entry_id ? Number(row.reversal_cost_entry_id) : null,
+      reversalOutboxEventId: row.reversal_outbox_event_id ? Number(row.reversal_outbox_event_id) : null,
+      reversalReason: row.reversal_reason || '',
+      reversedAt: row.reversed_at || null,
+      createdAt: row.created_at,
+    };
+  }
+
+  function receiveSupplierInvoiceCost(input = {}) {
+    const {
+      sourceSystem,
+      sourceAllocationId,
+      sourceVersion = 1,
+      sourceInvoiceId,
+      sourceLineId,
+      sourceBooksEventId,
+      projectId,
+      wbsElementId,
+      amountCents,
+      currency = 'AUD',
+      taxTreatment = 'NONE',
+      effectiveDate,
+      description = '',
+      isAbnormalRework = false,
+      bookId = 'default',
+      ledgerId = 1,
+      actor = null,
+    } = input || {};
+    const cleanSource = String(sourceSystem || '').trim();
+    const cleanAllocation = String(sourceAllocationId || '').trim();
+    const cleanVersion = Number(sourceVersion);
+    const cleanInvoiceId = String(sourceInvoiceId ?? '').trim();
+    const cleanLineId = String(sourceLineId ?? '').trim();
+    const cleanBooksEvent = String(sourceBooksEventId ?? '').trim();
+    if (cleanSource !== 'entry.books.ap') {
+      throw new ProjectsError('Supplier invoice cost facts require sourceSystem entry.books.ap.', 422, 'PROJECT_SUPPLIER_COST_SOURCE_INVALID');
+    }
+    if (!cleanAllocation || !Number.isSafeInteger(cleanVersion) || cleanVersion <= 0) {
+      throw new ProjectsError('sourceAllocationId and positive sourceVersion are required.', 400, 'PROJECT_SUPPLIER_COST_IDENTITY_REQUIRED');
+    }
+    if (!cleanInvoiceId || !cleanLineId || !cleanBooksEvent) {
+      throw new ProjectsError('sourceInvoiceId, sourceLineId and sourceBooksEventId are required.', 400, 'PROJECT_SUPPLIER_COST_SOURCE_REQUIRED');
+    }
+    const cleanProjectId = Number(projectId);
+    const cleanWbsId = Number(wbsElementId);
+    const amt = Number(amountCents);
+    if (!Number.isSafeInteger(cleanProjectId) || cleanProjectId <= 0 || !Number.isSafeInteger(cleanWbsId) || cleanWbsId <= 0) {
+      throw new ProjectsError('projectId and wbsElementId must be positive integers.', 400, 'INVALID_PROJECT_WBS');
+    }
+    if (!Number.isSafeInteger(amt) || amt <= 0) {
+      throw new ProjectsError('Supplier invoice cost amountCents must be a positive integer.', 400, 'INVALID_AMOUNT');
+    }
+    const cleanCurrencyValue = cleanCurrency(currency);
+    const cleanTaxTreatment = String(taxTreatment || 'NONE').trim().toUpperCase();
+    if (!['NONE', 'GST_FREE', 'TAX_EXCLUSIVE'].includes(cleanTaxTreatment)) {
+      throw new ProjectsError('taxTreatment must be NONE, GST_FREE or TAX_EXCLUSIVE.', 400, 'INVALID_TAX_TREATMENT');
+    }
+    const cleanDate = cleanDateOnly(effectiveDate);
+    const cleanBookId = String(bookId || 'default').trim();
+    const cleanLedgerId = Number(ledgerId);
+    if (!cleanBookId) throw new ProjectsError('bookId is required.', 400, 'PROJECT_BOOK_REQUIRED');
+    if (!Number.isSafeInteger(cleanLedgerId) || cleanLedgerId <= 0) {
+      throw new ProjectsError('ledgerId must be a positive integer.', 400, 'INVALID_LEDGER_ID');
+    }
+    const abnormal = Boolean(isAbnormalRework);
+    const requestHash = stableHash({
+      sourceSystem: cleanSource,
+      sourceAllocationId: cleanAllocation,
+      sourceVersion: cleanVersion,
+      sourceInvoiceId: cleanInvoiceId,
+      sourceLineId: cleanLineId,
+      sourceBooksEventId: cleanBooksEvent,
+      projectId: cleanProjectId,
+      wbsElementId: cleanWbsId,
+      amountCents: amt,
+      currency: cleanCurrencyValue,
+      taxTreatment: cleanTaxTreatment,
+      effectiveDate: cleanDate,
+      description: String(description || ''),
+      isAbnormalRework: abnormal,
+      bookId: cleanBookId,
+      ledgerId: cleanLedgerId,
+    });
+    const existing = db.prepare(
+      'SELECT * FROM project_supplier_cost_links WHERE source_system = ? AND source_allocation_id = ?'
+    ).get(cleanSource, cleanAllocation);
+    if (existing) {
+      if (existing.payload_hash !== requestHash) {
+        throw new ProjectsError('Source allocation was already received with a different payload.', 409, 'PROJECT_SUPPLIER_COST_IDEMPOTENCY_CONFLICT');
+      }
+      return {
+        link: mapSupplierCostLink(existing),
+        costEntryId: Number(existing.cost_entry_id),
+        outboxEvent: { outboxEventId: Number(existing.outbox_event_id), idempotencyKey: `${cleanSource}:${cleanAllocation}` },
+        idempotentReplay: true,
+      };
+    }
+    const project = getProject(cleanProjectId);
+    if (!project) throw new ProjectsError(`Project #${cleanProjectId} not found.`, 404, 'PROJECT_NOT_FOUND');
+    assertProjectMutable(project);
+    if (String(project.bookId) !== cleanBookId) {
+      throw new ProjectsError('Source allocation book does not match the project book.', 409, 'PROJECT_BOOK_MISMATCH');
+    }
+    if (Number(project.ledgerId) !== cleanLedgerId) {
+      throw new ProjectsError('Source allocation ledger does not match the project ledger.', 409, 'PROJECT_LEDGER_MISMATCH');
+    }
+    const wbs = getWbsElement(cleanWbsId);
+    if (!wbs) throw new ProjectsError(`WBS element #${cleanWbsId} not found.`, 404, 'WBS_NOT_FOUND');
+    if (Number(wbs.projectId) !== Number(project.id)) {
+      throw new ProjectsError('WBS element does not belong to the project.', 422, 'WBS_PROJECT_MISMATCH');
+    }
+    if (wbs.capitalizationGateStatus === 'COMMISSIONED') {
+      throw new ProjectsError('A commissioned WBS element cannot receive supplier costs.', 409, 'WBS_COMMISSIONED_NOT_MUTABLE');
+    }
+    if (wbs.costTreatment === 'CAPITALIZE_TO_CIP' && wbs.capitalizationGateStatus !== 'GATE_APPROVED_CAPEX') {
+      throw new ProjectsError('CAPITALIZE_TO_CIP WBS requires an approved CapEx gate.', 422, 'WBS_CAPEX_GATE_NOT_APPROVED');
+    }
+    const idempotencyKey = `${cleanSource}:${cleanAllocation}`;
+    return withTransaction(db, () => {
+      const costResult = recordCostEntry({
+        projectId: project.id,
+        wbsElementId: wbs.id,
+        costType: 'M',
+        effectiveDate: cleanDate,
+        amountCents: amt,
+        isAbnormalRework: abnormal,
+        description: String(description || `Supplier invoice ${cleanInvoiceId} line ${cleanLineId}`),
+        ledgerId: cleanLedgerId,
+        actor,
+        idempotencyKey,
+        currency: cleanCurrencyValue,
+        sourceModuleKey: cleanSource,
+        sourceRecordRef: `payables_project_cost_allocations:${cleanAllocation}`,
+        sourceBooksEventId: cleanBooksEvent,
+        allocationRevision: cleanVersion,
+      });
+      const outboxEventId = Number(costResult?.outboxEvent?.outboxEventId);
+      if (!Number.isSafeInteger(outboxEventId) || outboxEventId <= 0) {
+        throw new ProjectsError('Projects did not create a supplier cost outbox event.', 500, 'PROJECT_SUPPLIER_COST_OUTBOX_MISSING');
+      }
+      const info = db.prepare(`
+        INSERT INTO project_supplier_cost_links (
+          source_system, source_allocation_id, source_version, source_invoice_id, source_line_id,
+          source_books_event_id, project_id, wbs_element_id, book_id, ledger_id, amount_cents,
+          currency, tax_treatment, effective_date, is_abnormal_rework, description, payload_hash,
+          cost_entry_id, outbox_event_id, status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE')
+      `).run(
+        cleanSource, cleanAllocation, cleanVersion, cleanInvoiceId, cleanLineId, cleanBooksEvent,
+        project.id, wbs.id, cleanBookId, cleanLedgerId, amt, cleanCurrencyValue, cleanTaxTreatment,
+        cleanDate, abnormal ? 1 : 0, String(description || ''), requestHash,
+        Number(costResult.costEntryId), outboxEventId
+      );
+      const linkRow = db.prepare('SELECT * FROM project_supplier_cost_links WHERE id = ?').get(Number(info.lastInsertRowid));
+      return {
+        link: mapSupplierCostLink(linkRow),
+        costEntryId: Number(costResult.costEntryId),
+        effectiveTreatment: costResult.effectiveTreatment,
+        outboxEvent: costResult.outboxEvent,
+        idempotentReplay: Boolean(costResult.idempotentReplay),
+      };
+    });
+  }
+
+  function reverseSupplierInvoiceCost(input = {}) {
+    const {
+      sourceSystem,
+      sourceAllocationId,
+      reversalAllocationId,
+      sourceBooksEventId = '',
+      reason,
+      effectiveDate,
+      actor = null,
+    } = input || {};
+    const cleanSource = String(sourceSystem || '').trim();
+    const cleanAllocation = String(sourceAllocationId || '').trim();
+    const cleanReversal = String(reversalAllocationId || '').trim();
+    const cleanReason = String(reason || '').trim();
+    if (cleanSource !== 'entry.books.ap') {
+      throw new ProjectsError('Supplier invoice cost reversal requires sourceSystem entry.books.ap.', 422, 'PROJECT_SUPPLIER_COST_SOURCE_INVALID');
+    }
+    if (!cleanAllocation || !cleanReversal || !cleanReason) {
+      throw new ProjectsError('sourceAllocationId, reversalAllocationId and reason are required.', 400, 'PROJECT_SUPPLIER_COST_REVERSAL_REQUIRED');
+    }
+    const link = db.prepare(
+      'SELECT * FROM project_supplier_cost_links WHERE source_system = ? AND source_allocation_id = ?'
+    ).get(cleanSource, cleanAllocation);
+    if (!link) {
+      throw new ProjectsError(`Supplier cost allocation ${cleanAllocation} not found.`, 404, 'PROJECT_SUPPLIER_COST_LINK_NOT_FOUND');
+    }
+    if (link.status === 'REVERSED') {
+      return {
+        link: mapSupplierCostLink(link),
+        reversalCostEntryId: link.reversal_cost_entry_id ? Number(link.reversal_cost_entry_id) : null,
+        costEntryId: link.reversal_cost_entry_id ? Number(link.reversal_cost_entry_id) : null,
+        outboxEvent: link.reversal_outbox_event_id
+          ? { outboxEventId: Number(link.reversal_outbox_event_id), idempotencyKey: `${cleanSource}:${link.reversal_source_allocation_id}` }
+          : null,
+        idempotentReplay: true,
+      };
+    }
+    const originalOutbox = db.prepare('SELECT * FROM project_events_outbox WHERE id = ?').get(Number(link.outbox_event_id));
+    if (!originalOutbox) {
+      throw new ProjectsError('Original Projects supplier cost outbox event was not found.', 404, 'PROJECT_SUPPLIER_COST_ORIGINAL_EVENT_NOT_FOUND');
+    }
+    const originalEntry = db.prepare('SELECT * FROM project_cost_entries WHERE id = ?').get(Number(link.cost_entry_id));
+    if (!originalEntry) {
+      throw new ProjectsError('Original Projects supplier cost entry was not found.', 404, 'PROJECT_SUPPLIER_COST_ENTRY_NOT_FOUND');
+    }
+    const cleanDate = cleanDateOnly(effectiveDate || link.effective_date);
+    const reversalIdempotencyKey = `${cleanSource}:${cleanReversal}`;
+    return withTransaction(db, () => {
+      const reversalResult = recordCostEntry({
+        projectId: Number(link.project_id),
+        wbsElementId: Number(link.wbs_element_id),
+        costType: originalEntry.cost_type,
+        effectiveDate: cleanDate,
+        amountCents: Number(originalEntry.amount_cents),
+        isAbnormalRework: Boolean(originalEntry.is_abnormal_rework),
+        description: `Reversal: ${cleanReason}`,
+        ledgerId: Number(link.ledger_id),
+        actor,
+        idempotencyKey: reversalIdempotencyKey,
+        currency: originalEntry.currency || link.currency,
+        sourceModuleKey: cleanSource,
+        sourceRecordRef: `payables_project_cost_allocations:${cleanReversal}`,
+        sourceBooksEventId: String(sourceBooksEventId || link.source_books_event_id),
+        allocationRevision: Number(link.source_version) + 1,
+        correctionOfEventId: originalOutbox.idempotency_key,
+        correctionSequence: 1,
+        isReversal: true,
+      });
+      const reversalOutboxId = Number(reversalResult?.outboxEvent?.outboxEventId);
+      if (!Number.isSafeInteger(reversalOutboxId) || reversalOutboxId <= 0) {
+        throw new ProjectsError('Projects did not create a supplier cost reversal outbox event.', 500, 'PROJECT_SUPPLIER_COST_OUTBOX_MISSING');
+      }
+      db.prepare(`
+        UPDATE project_cost_entries SET reversed_by_cost_entry_id = ? WHERE id = ? AND reversed_by_cost_entry_id IS NULL
+      `).run(Number(reversalResult.costEntryId), Number(link.cost_entry_id));
+      const now = utcNowIso();
+      db.prepare(`
+        UPDATE project_supplier_cost_links
+        SET status = 'REVERSED', reversal_source_allocation_id = ?, reversal_cost_entry_id = ?,
+            reversal_outbox_event_id = ?, reversal_reason = ?, reversed_at = ?
+        WHERE id = ? AND status = 'ACTIVE'
+      `).run(cleanReversal, Number(reversalResult.costEntryId), reversalOutboxId, cleanReason, now, Number(link.id));
+      const updated = db.prepare('SELECT * FROM project_supplier_cost_links WHERE id = ?').get(Number(link.id));
+      return {
+        link: mapSupplierCostLink(updated),
+        reversalCostEntryId: Number(reversalResult.costEntryId),
+        costEntryId: Number(reversalResult.costEntryId),
+        outboxEvent: reversalResult.outboxEvent,
+        idempotentReplay: Boolean(reversalResult.idempotentReplay),
+      };
+    });
+  }
+
   return {
     listProjects,
     listOutboxEvents,
@@ -1304,5 +1603,8 @@ export function createProjectsService(db) {
     approveCipCommissioning,
     rejectCipCommissioning,
     dispatchCipCommissionings,
+    receiveSupplierInvoiceCost,
+    reverseSupplierInvoiceCost,
+    mapSupplierCostLink,
   };
 }

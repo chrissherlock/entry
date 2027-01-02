@@ -273,7 +273,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/modules/tax/employee-vehicle-tax-assessments.test.js` — invoice-component GST evidence, full/partial novation recipient tests, immutable FBT snapshots, exempt EV RFBA input and independent approval.
 - `test/integration/modules/tax/tax-redraw-workpaper.test.js`
 
-### Assets, Projects and Investments (15)
+### Assets, Projects and Investments (16)
 
 - `test/integration/modules/assets/assets-register-depreciation.test.js` — Wave 0.5 adds exact residual-value schedules, straight-line rounding/final-period cap, diminishing-value residual cap and post-depreciation disposal loss/outbox vectors.
 - `test/integration/modules/assets/asset-disposal-outbox.test.js`
@@ -292,6 +292,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/cross-module/projects-books-ac03-production-boundary.test.js` — #1181 AC-03 mounted Projects producer/outbox to Books receiver boundary for source-linked cost v2, billable WIP accumulation/release, PoC revaluation, retirement of umbrella WIP event, idempotency/conflict, correction linkage and durable acknowledgements.
 - `test/integration/cross-module/projects-books-control-balance-reconciliation.test.js` — #1181 AC-04.3 exact Projects-to-Books PROJECT_WIP/PROJECT_CONTRACT_LIABILITY control-balance tie-out for normal, pending, rejected, corrected and reversed facts plus stale/scope/unavailable fail-closed paths.
 - `test/integration/cross-module/projects-assets-cip-commissioning.test.js` — #1114 approved CIP commissioning request/approve/reject/dispatch, sourced Assets asset idempotency, duplicate/lost-response replay, restart recovery, invalid project/WBS, stale source cost, scope mismatch and mounted Books WIP-to-fixed-asset reconciliation without double capitalization.
+- `test/integration/cross-module/payables-projects-cost-attribution.test.js` — #1115 mounted Payables invoice-line split project/WBS allocation delivery, durable pending/delivered/reversal state, duplicate and timeout-after-commit replay, unposted invoice failure retention, closed/commissioned WBS, failed CapEx gate, book/ledger mismatch, abnormal-rework expensing, Books over-allocation rejection and cent-exact invoice-allocation-project-Books reconciliation with one AP posting.
 - `test/integration/books/shared-dimensions.test.js`
 
 #### Wave 2 satellite-module placement review — 2026-12-21

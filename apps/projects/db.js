@@ -26,6 +26,7 @@ export function ensureProjectsSchema(db) {
       status                       TEXT NOT NULL DEFAULT 'ACTIVE'
                                      CHECK (status IN ('INITIATED', 'PLANNING', 'BASELINED', 'ACTIVE', 'SUBSTANTIALLY_COMPLETE', 'CAPITALIZED', 'CLOSED', 'ON_HOLD', 'CANCELLED')),
       linked_asset_id              INTEGER,
+      ledger_id                    INTEGER NOT NULL DEFAULT 1,
       created_at                   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
       UNIQUE (book_id, project_code)
     );
@@ -59,6 +60,8 @@ export function ensureProjectsSchema(db) {
       is_abnormal_rework    INTEGER NOT NULL DEFAULT 0 CHECK (is_abnormal_rework IN (0, 1)),
       effective_treatment   TEXT NOT NULL CHECK (effective_treatment IN ('CAPITALIZE_TO_CIP', 'EXPENSE_IMMEDIATE', 'ACCUMULATE_CLIENT_WIP')),
       description           TEXT NOT NULL DEFAULT '',
+      is_reversal           INTEGER NOT NULL DEFAULT 0 CHECK (is_reversal IN (0, 1)),
+      reversed_by_cost_entry_id INTEGER,
       created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
@@ -134,6 +137,36 @@ export function ensureProjectsSchema(db) {
       commissioned_at           TEXT,
       created_at                TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
+    CREATE TABLE IF NOT EXISTS project_supplier_cost_links (
+      id                              INTEGER PRIMARY KEY AUTOINCREMENT,
+      source_system                   TEXT NOT NULL,
+      source_allocation_id            TEXT NOT NULL,
+      source_version                  INTEGER NOT NULL DEFAULT 1,
+      source_invoice_id               TEXT NOT NULL,
+      source_line_id                  TEXT NOT NULL,
+      source_books_event_id           TEXT NOT NULL,
+      project_id                      INTEGER NOT NULL REFERENCES projects(id) ON DELETE RESTRICT,
+      wbs_element_id                  INTEGER NOT NULL REFERENCES wbs_elements(id) ON DELETE RESTRICT,
+      book_id                         TEXT NOT NULL DEFAULT 'default',
+      ledger_id                       INTEGER NOT NULL DEFAULT 1,
+      amount_cents                    INTEGER NOT NULL CHECK (amount_cents > 0),
+      currency                        TEXT NOT NULL DEFAULT 'AUD',
+      tax_treatment                   TEXT NOT NULL DEFAULT 'NONE',
+      effective_date                  TEXT NOT NULL,
+      is_abnormal_rework              INTEGER NOT NULL DEFAULT 0 CHECK (is_abnormal_rework IN (0, 1)),
+      description                     TEXT NOT NULL DEFAULT '',
+      payload_hash                    TEXT NOT NULL,
+      cost_entry_id                   INTEGER NOT NULL REFERENCES project_cost_entries(id) ON DELETE RESTRICT,
+      outbox_event_id                 INTEGER NOT NULL REFERENCES project_events_outbox(id) ON DELETE RESTRICT,
+      status                          TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'REVERSED')),
+      reversal_source_allocation_id   TEXT,
+      reversal_cost_entry_id          INTEGER,
+      reversal_outbox_event_id        INTEGER,
+      reversal_reason                 TEXT NOT NULL DEFAULT '',
+      reversed_at                     TEXT,
+      created_at                      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (source_system, source_allocation_id)
+    );
     CREATE TABLE IF NOT EXISTS project_status_history (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -155,6 +188,9 @@ export function ensureProjectsSchema(db) {
     ['project_cost_entries', 'request_hash', 'TEXT'],
     ['project_cost_entries', 'correction_of_event_id', 'TEXT'],
     ['project_cost_entries', 'correction_sequence', 'INTEGER NOT NULL DEFAULT 0'],
+    ['project_cost_entries', 'is_reversal', 'INTEGER NOT NULL DEFAULT 0'],
+    ['project_cost_entries', 'reversed_by_cost_entry_id', 'INTEGER'],
+    ['projects', 'ledger_id', 'INTEGER NOT NULL DEFAULT 1'],
     ['project_events_outbox', 'event_version', 'INTEGER NOT NULL DEFAULT 1'],
   ];
   const existingColumns = new Map();
