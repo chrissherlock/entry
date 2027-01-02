@@ -9,8 +9,8 @@
 |---|---:|---:|---:|
 | Books commands (`POST /api/v1/accounting/commands`) | 6 | 1 (`journal.post_external` via Payroll) | 5 (external API commands) |
 | Books supported ledger events (`POST /api/v1/ledger-events`) | 89 | 56 (45 IMPLEMENTED, 11 PARTIAL) | 33 (17 handler-only + 16 deprecated `dot.lowercase` aliases per ADR-0043) |
-| Distinct non-posting interactions (queries, acknowledgements, handoffs, Tax read-only, Stock direct, Catalog promotion, governance audit v2) | 10 | 9 | 1 (`ingestLoanInterestSummary`) |
-| **Total tracked interactions** | **105** | **66** | **39** |
+| Distinct non-posting interactions (queries, acknowledgements, handoffs, Tax read-only, Stock direct, Catalog promotion, governance audit v2) | 14 | 13 | 1 (`ingestLoanInterestSummary`) |
+| **Total tracked interactions** | **109** | **70** | **39** |
 
 Counts are derived from `src/models/shared/interaction-contract-registry.js` version `2.4.0` (backed by 92 exact immutable registrations in `src/models/shared/books-ledger-event-schema-registry.js`). Under [ADR-0043](../adr/0043-canonical-ledger-event-naming-and-deprecation-migration.md) (`#1208`), all active Leasing and Investments producers emit canonical `UPPER_SNAKE_CASE` names (`LEASE_ACCEPTED`..`LEASE_ASSET_DISPOSED`, `INVESTMENT_TRADE_BUY`, `INVESTMENT_TRADE_SELL`), while all 16 legacy `dot.lowercase` aliases remain registered as receiver-side `deprecated` dual-acceptance entries (`sourcePath: null`, explicit `replacedByEventType`, `replacedByContractId`, and `sunsetCriteria`). A non-null `sourcePath` alone does not prove a mounted production route or durable delivery; the event `disposition` is authoritative.
 
