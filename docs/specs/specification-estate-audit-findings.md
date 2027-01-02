@@ -316,6 +316,42 @@ A mutable branch name and a registry version alone do not identify the complete 
 
 #1436 must assign each conformance/current-state register an exact source commit, review date, evidence/test references and freshness rule. Re-audit the initiating-principal inventory against the post-#1102 source state, reconcile Stock/Payroll and other producer classifications, and record remaining non-outbox audit adoption separately. Keep normative target requirements in the governing contracts.
 
+
+### F-1432-012 — Canonical module specifications embed implementation/conformance status despite the module registry's authority boundary
+
+| Attribute | Value |
+|---|---|
+| Severity | HIGH |
+| Disposition | Confirmed cross-document authority inconsistency |
+| Affected area | All canonical module specifications, module-specification authority, implementation/conformance records |
+| Existing owner | #1435 (normative module specifications), #1436 (implementation conformance reconciliation) |
+
+**Evidence**
+
+`docs/specs/modules/README.md` explicitly states:
+- each module specification defines the complete normative target contract independently of current implementation;
+- implementation status, source-backed producer state and conformance evidence belong in linked registers and audits, not in normative requirements;
+- the Cross-Module Accounting Posting Rules Register centrally audits posting behaviour and implementation status.
+
+Individual module specifications nevertheless contain current-state implementation claims, including:
+- `entry-assets.md`: "Current implementation status — Treasury and Tax boundaries" and jurisdiction rows titled "Key Rules Implemented in Entry.Assets".
+- `entry-investments.md`: "Current implementation status — module edges" and "Key Rules Implemented in Entry.Investments".
+- `entry-lease.md`: "Current cross-module implementation status (source review 2026-12-29)" and source-verified producer/receiver status.
+- `entry-loan.md`: "Current implementation status — cross-module edges" and "Key Rules Implemented in Entry.Loan".
+- `entry-pay.md`: current implementation status and explicit not-implemented external integrations.
+- `entry-projects.md`: current implementation-status subsections, delivery dispositions such as IMPLEMENTED/verified, and source-backed hand-off claims.
+- `entry-payables.md`: current implementation status for module edges.
+
+The module specification standard also requires source-audit/provenance metadata, but that does not make the current implementation state part of the normative target contract.
+
+**Why this is a defect**
+
+Current implementation claims become stale as code and PRs change. Their presence inside normative module specifications can cause readers to mistake a partial or historical implementation state for the required target behaviour, or to edit requirements to match a transient implementation. It also duplicates the central conformance register and can produce conflicting status claims.
+
+**Required disposition**
+
+#1435 must preserve normative business rules and target requirements while removing or clearly separating current-state implementation/conformance sections. #1436 must reconcile those sections into dated conformance registers with exact baseline commits, tests, source evidence and issue links. Keep source-audit provenance only where it establishes the document's review history; it must not be treated as proof of conformance.
+
 ## 3. Structural review of canonical module specifications
 
 The 12 canonical files listed by `docs/specs/modules/README.md` were checked for the Module Specification Standard's visible structural baseline.
