@@ -144,4 +144,4 @@ The initial SAP and NetSuite assessments are portfolio-level baselines, not comp
 
 ## Latest Entry evidence refresh
 
-The shared Entry capability audit and CPA crosswalk are refreshed to current main `a6e8f4e40ce25bf3d95947e21772089ae403e3e3` (2 January 2027). The refresh incorporates the merged Business Action Lineage/report implementation (#1406) and preserves #1127's outstanding mounted end-to-end acceptance gate.
+The shared Entry capability audit and SAP assessment are refreshed against the source baseline `aef5bf39460584fbeadbb848538e4691efc0c142` (2 January 2027). The refresh incorporates the verified Payables, Projects, Assets and Leasing lifecycle work, Projects→Assets CIP and Leasing→Assets ROU integrations, and the mounted Business Action Lineage proof merged in #1408 (closing #1127 at 5/5). The CPA crosswalk remains a preliminary mapping and is not promoted to a completed row-level reconciliation.
