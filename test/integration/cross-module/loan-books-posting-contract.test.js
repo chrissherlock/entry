@@ -216,6 +216,30 @@ test('#1112 AC-03/AC-04: modification v2 events post balanced journals and rejec
     { accountId: accounts.loss.id, debitCents: 3000, creditCents: 0 },
   ]);
 
+  const split = post('loan:test:mod:v3split', {
+    ...base,
+    isSubstantialModification: true,
+    modificationType: 'REFINANCING_MODIFICATION',
+    liabilityDerecognisedCents: 95000,
+    liabilityRecognisedCents: 100000,
+    settlementConsiderationCents: 1000,
+    pnlGainLossCents: -6000,
+    feeWriteoffCents: 5000,
+    modificationFeeCents: 1000,
+    derecognisedCurrentCents: 50000,
+    derecognisedNonCurrentCents: 45000,
+    recognisedCurrentCents: 60000,
+    recognisedNonCurrentCents: 40000,
+  }, 3);
+  assert.deepEqual(journalLines(db, split.journalEntryId), [
+    { accountId: accounts.current.id, debitCents: 50000, creditCents: 0 },
+    { accountId: accounts.nonCurrent.id, debitCents: 45000, creditCents: 0 },
+    { accountId: accounts.current.id, debitCents: 0, creditCents: 60000 },
+    { accountId: accounts.nonCurrent.id, debitCents: 0, creditCents: 40000 },
+    { accountId: accounts.cash.id, debitCents: 0, creditCents: 1000 },
+    { accountId: accounts.loss.id, debitCents: 6000, creditCents: 0 },
+  ]);
+
   assert.throws(() => post('loan:test:mod:v1', {
     trancheId: 1,
     modificationType: 'REFINANCING_MODIFICATION',
@@ -269,8 +293,8 @@ test('#1112 AC-03: Loan producer deduplicates reclassification and modification 
       reason: 'contribution test',
       operationKey: 'op-mod-001',
     };
-    const firstMod = svc.applyLoanModification(draw.tranche.id, modArgs);
-    const secondMod = svc.applyLoanModification(draw.tranche.id, modArgs);
+    const firstMod = svc.applyLoanModification(draw.tranche.id, modArgs, { userId: 'loan-maker', approvedBy: 'loan-checker' });
+    const secondMod = svc.applyLoanModification(draw.tranche.id, modArgs, { userId: 'loan-maker', approvedBy: 'loan-checker' });
     assert.equal(secondMod.idempotentReplay, true);
     assert.equal(secondMod.modificationId, firstMod.modificationId);
     assert.equal(secondMod.scheduleVersion, firstMod.scheduleVersion);
@@ -278,8 +302,10 @@ test('#1112 AC-03: Loan producer deduplicates reclassification and modification 
     assert.equal(db.prepare('SELECT COUNT(*) AS c FROM loan_modifications').get().c, 1);
     assert.equal(db.prepare('SELECT COUNT(*) AS c FROM loan_events_outbox').get().c, 3);
     const modRow = db.prepare("SELECT event_version AS eventVersion, payload_json AS payloadJson FROM loan_events_outbox WHERE event_type = 'LOAN_MODIFIED_OR_EXTINGUISHED'").get();
-    assert.equal(Number(modRow.eventVersion), 2);
-    assert.equal(JSON.parse(modRow.payloadJson).liabilityDerecognisedCents, JSON.parse(modRow.payloadJson).oldCarryingValueCents);
+    assert.equal(Number(modRow.eventVersion), 3);
+    const modPayload = JSON.parse(modRow.payloadJson);
+    assert.equal(modPayload.derecognisedCurrentCents + modPayload.derecognisedNonCurrentCents, modPayload.liabilityDerecognisedCents);
+    assert.equal(modPayload.recognisedCurrentCents + modPayload.recognisedNonCurrentCents, modPayload.liabilityRecognisedCents);
 
     assert.throws(() => enqueueLoanOutboxEvent(db, {
       eventType: 'LOAN_LIABILITY_RECLASSIFIED',

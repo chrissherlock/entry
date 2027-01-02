@@ -69,6 +69,17 @@ test('Loan Audit Service: end-to-end SQLite facility, schedule persistence, what
     initialOffsetRatio: 1.0,
   });
 
+  // Add a future rate period and an effective-dated secondary offset link (AC-02.1 / AC-03.2).
+  const rateTwo = loanAudit.addRatePeriod(1, facility.id, {
+    effectiveDate: '2026-08-01', annualRatePct: 6.5, rateType: 'variable', notes: 'August repricing',
+  });
+  assert.equal(rateTwo.facility.ratePeriods.length, 2);
+  const linkTwo = loanAudit.addOffsetLink(1, facility.id, {
+    offsetAccountId: offsetAcc.id, offsetRatio: 0.5, activeFrom: '2026-08-01', activeTo: '2026-08-31', isPrimary: false,
+  });
+  assert.equal(linkTwo.facility.offsetLinks.length, 2);
+  assert.equal(linkTwo.facility.offsetLinks.some((l) => l.activeFrom === '2026-08-01' && l.activeTo === '2026-08-31'), true);
+
   // Compute & persist July schedule (31 days)
   const sched = loanAudit.computeSchedule(1, facility.id, {
     startDate: '2026-07-01',

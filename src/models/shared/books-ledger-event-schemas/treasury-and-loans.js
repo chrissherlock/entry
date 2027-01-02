@@ -1312,4 +1312,125 @@ export const TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
   ]
 },
  }),
+ LOAN_MODIFIED_OR_EXTINGUISHED_V3: registration({
+  contractId: 'books.event.loan.modified.or.extinguished.v3', eventType: 'LOAN_MODIFIED_OR_EXTINGUISHED', eventVersion: 3, exportKey: 'LOAN_MODIFIED_OR_EXTINGUISHED_V3',
+  schemaId: 'entry://schemas/books/ledger-event/loan.modified.or.extinguished/v3', schemaSha256: 'a17090eec09c98ec7d925ae3ca562b5aee603aee979218057b816ffbf015c222',
+  businessOwner: 'entry.loan', implementationStatus: 'IMPLEMENTED',
+  producers: [{"module":"entry.loan","sourcePath":"apps/loans/corporate-debt-service.js","sourceActionRef":"applyLoanModification()","outboxTable":"loan_events_outbox"}],
+  evidence: ["apps/loans/corporate-debt-service.js::applyLoanModification()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()","test/integration/cross-module/loan-books-posting-contract.test.js"], schema: {
+  "$id": "entry://schemas/books/ledger-event/loan.modified.or.extinguished/v3",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "trancheId",
+    "modificationType",
+    "isSubstantialModification",
+    "pvDeltaPct",
+    "scheduleVersion",
+    "oldCarryingValueCents",
+    "carryingPrincipalCents",
+    "newPvAtOrigEirCents",
+    "liabilityDerecognisedCents",
+    "liabilityRecognisedCents",
+    "settlementConsiderationCents",
+    "pnlGainLossCents",
+    "breakCostCents",
+    "feeWriteoffCents",
+    "modificationFeeCents",
+    "derecognisedCurrentCents",
+    "derecognisedNonCurrentCents",
+    "recognisedCurrentCents",
+    "recognisedNonCurrentCents"
+  ],
+  "properties": {
+    "trancheId": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "modificationType": {
+      "type": "string",
+      "enum": [
+        "EARLY_REPAYMENT_PARTIAL",
+        "EARLY_REPAYMENT_FULL",
+        "REFINANCING_MODIFICATION"
+      ]
+    },
+    "isSubstantialModification": {
+      "type": "boolean"
+    },
+    "pvDeltaPct": {
+      "type": "number"
+    },
+    "scheduleVersion": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "oldCarryingValueCents": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "carryingPrincipalCents": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "newPvAtOrigEirCents": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "liabilityDerecognisedCents": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "liabilityRecognisedCents": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "settlementConsiderationCents": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "pnlGainLossCents": {
+      "type": "integer"
+    },
+    "breakCostCents": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "feeWriteoffCents": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "modificationFeeCents": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "derecognisedCurrentCents": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "derecognisedNonCurrentCents": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "recognisedCurrentCents": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "recognisedNonCurrentCents": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "forbiddenProperties": [
+    "journalLines",
+    "postingLines",
+    "glLines",
+    "debits",
+    "credits",
+    "trustedProducer",
+    "verifiedSignature",
+    "bypassAuth"
+  ]
+},
+ }),
 });

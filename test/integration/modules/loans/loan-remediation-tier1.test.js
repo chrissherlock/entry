@@ -152,7 +152,7 @@ test('Entry.Loan Remediation §3.3: AASB 9.3.3.2 10% modification test (extingui
       revisedAnnualRateBps: 625,
       revisedTermMonths: 24,
       reason: 'Minor margin reset',
-    });
+    }, { userId: 'loan-maker', approvedBy: 'loan-checker' });
     assert.equal(nonSub.isSubstantialModification, false);
     assert.equal(nonSub.accountingTreatment, 'NON_SUBSTANTIAL_MODIFICATION');
     // Independent PV at original 6% EIR: $1,004,700.52 vs $1,000,000 carrying value.
@@ -179,7 +179,7 @@ test('Entry.Loan Remediation §3.3: AASB 9.3.3.2 10% modification test (extingui
       revisedTermMonths: 60,
       modificationFeeCents: 10_000_00,
       reason: 'Substantial debt restructure',
-    });
+    }, { userId: 'loan-maker', approvedBy: 'loan-checker' });
     assert.equal(sub.isSubstantialModification, true);
     assert.equal(sub.accountingTreatment, 'EXTINGUISHMENT');
     // Independent original-EIR PV for the 14% bullet refinancing is $1,330,977.82.
@@ -203,7 +203,13 @@ test('Entry.Loan Remediation §3.3: AASB 9.3.3.2 10% modification test (extingui
       effectiveDate: '2027-07-02',
       breakCostCents: 5_000_00,
       reason: 'Early retirement from cash surplus',
-    });
+    }, { userId: 'loan-maker', approvedBy: 'loan-checker' });
+    assert.throws(() => svc.applyLoanModification(tC.tranche.id, {
+      modificationType: 'EARLY_REPAYMENT_FULL', effectiveDate: '2027-07-02', operationKey: 'no-approval-test',
+    }, { userId: 'loan-maker' }), (err) => err.status === 403 && err.code === 'LOAN_MODIFICATION_APPROVAL_REQUIRED');
+    assert.throws(() => svc.applyLoanModification(tC.tranche.id, {
+      modificationType: 'EARLY_REPAYMENT_FULL', effectiveDate: '2027-07-02', operationKey: 'self-approval-test',
+    }, { userId: 'loan-maker', approvedBy: 'loan-maker' }), (err) => err.status === 403 && err.code === 'LOAN_SELF_APPROVAL_FORBIDDEN');
     assert.equal(fullPayoff.feeWriteoffCents, 6_000_00); // 12 of 24 months unamortized
     assert.equal(fullPayoff.pnlGainLossCents, -(5_000_00 + 6_000_00));
     const afterC = db.prepare('SELECT status, outstanding_principal_cents FROM loan_tranches WHERE id = ?').get(tC.tranche.id);

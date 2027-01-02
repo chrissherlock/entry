@@ -310,6 +310,7 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
       cookie,
       headers: { 'Idempotency-Key': 'layer2-mod-2026-12-01' },
       body: {
+        approvedBy: 'layer2-checker',
         modificationType: 'REFINANCING_MODIFICATION',
         effectiveDate: '2026-12-01',
         revisedAnnualRateBps: 625,
@@ -318,7 +319,7 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
         emitOutbox: true,
       },
     });
-    assert.equal(modificationRes.status, 201);
+    assert.equal(modificationRes.status, 201, JSON.stringify(modificationRes.data));
     assert.ok(modificationRes.data.outboxEvent?.outboxEventId > 0);
     assert.equal(modificationRes.data.outboxEvent.eventType, 'LOAN_MODIFIED_OR_EXTINGUISHED');
 

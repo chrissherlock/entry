@@ -21,7 +21,7 @@ export const APP_VERSION = (() => {
 
 export const ARCHIVE_FORMAT_VERSION = 3;
 export const CHANGE_PACKAGE_FORMAT_VERSION = 1;
-export const SUPPORTED_LEDGER_EVENT_VERSIONS = Object.freeze([1, 2]);
+export const SUPPORTED_LEDGER_EVENT_VERSIONS = Object.freeze([1, 2, 3]);
 
 /**
  * UI/UX Release Registry — Australian Landmarks & Regions naming series.
