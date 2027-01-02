@@ -75,7 +75,7 @@
     node payables:batch:draft { module: payables, kind: write, role: maker, requires: [], slots: [payables.action.draft_batch] }
     node payables:batch:lookup { module: payables, kind: lookup, role: observer, requires: [], slots: [] }
     node payables:batch:read { module: payables, kind: read, role: observer, requires: [], slots: [payables.tab.batches] }
-    node payables:batch:release { module: payables, kind: approve, role: releaser, requires: [], slots: [payables.action.release_batch] }
+    node payables:batch:release { module: payables, kind: approve, role: checker, requires: [], slots: [payables.action.release_batch] }
     node payables:bill:approve { module: payables, kind: approve, role: checker, requires: [], slots: [payables.action.approve_bill] }
     node payables:bill:create { module: payables, kind: write, role: maker, requires: [], slots: [payables.action.new_bill] }
     node payables:bill:edit { module: payables, kind: write, role: maker, requires: [], slots: [payables.action.edit_bill] }
@@ -169,9 +169,9 @@
     edge payables:batch:draft != payables:batch:release
     edge payables:batch:draft != payables:bill:approve
     edge payables:batch:draft != payables:outbox:release
-    edge payables:batch:release != payables:bill:approve
     edge payables:batch:release != payables:bill:create
     edge payables:batch:release != payables:bill:edit
+    edge payables:batch:release != payables:outbox:release
     edge payables:batch:release != payables:supplier:manage
     edge payables:bill:approve != payables:bill:create
     edge payables:bill:approve != payables:bill:edit
