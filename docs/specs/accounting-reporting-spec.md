@@ -1,4 +1,12 @@
-# Accounting Basis & Financial Reporting Specification (`#14`)
+# Accounting Basis & Financial Reporting — Conformance Summary (`#14`)
+
+| Metadata | Details |
+| :--- | :--- |
+| **Document Role** | Implementation/conformance summary; not the complete normative accounting or financial-reporting requirements specification |
+| **Authority** | Normative requirements are defined by the applicable accounting standards and approved Entry domain specifications/ADRs. This document records a bounded summary of current claims and verification references. |
+| **Status** | Conformance summary; current claims require revalidation against the cited source and test commit before reuse |
+
+> **Important:** This document describes selected implemented capabilities and exclusions. It does not define the complete target accounting/reporting contract. Do not use its capability list or exclusions to narrow normative requirements. Keep implementation status here; put complete target requirements in the governing normative specifications.
 
 ## 1. Accounting Scope & Qualified Claims
 
