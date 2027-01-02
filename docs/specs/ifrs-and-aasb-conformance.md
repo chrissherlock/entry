@@ -4,7 +4,7 @@
 - **Status:** Active conformance register (source-audit baseline and issue links must be refreshed as implementation changes).
 - **Baseline Commit:** `631c85a4` (`main`, 2027-01-02)
 - **Umbrella Programme:** [#1337 — Audit IFRS Accounting Standards coverage and reconcile all implementation gaps](https://github.com/chrissherlock/entry/issues/1337)
-- **Related Specifications:** [Accounting Basis & Financial Reporting Specification](accounting-reporting-spec.md), [Monetary Precision Model](monetary-precision-model.md), [Cross-Module Accounting Posting Rules Register](accounting-posting-rules-register.md)
+- **Related Specifications:** [Accounting Basis & Financial Reporting Conformance Summary](accounting-reporting-spec.md), [Monetary Precision Model](monetary-precision-model.md), [Cross-Module Accounting Posting Rules Register](accounting-posting-rules-register.md)
 
 ---
 
