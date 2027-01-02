@@ -1,7 +1,7 @@
 # Competitive Assessment: SAP Business Suite
 
 **Assessment date:** 2 January 2027  
-**Entry baseline:** branch `main`; exact assessed commit to be pinned during feature-level source verification  
+**Entry baseline:** branch `main`, reviewed 2 January 2027 after merged implementation work through PR #1407; this refresh records the merged change set explicitly below. The earlier `a6e8f4e40ce25bf3d95947e21772089ae403e3` snapshot is superseded for this assessment.  
 **Assessment type:** Portfolio and capability-family baseline  
 **Confidence:** Preliminary — vendor portfolio scope verified; Entry feature-level verification incomplete
 
@@ -131,7 +131,8 @@ Do not create new remediation issues from this assessment until each proposed ga
 
 | Date | Change |
 |---|---|
-| 2027-01-02 | Initial SAP portfolio-level comparison created. Feature-level Entry verification remains outstanding. |
+| 2027-01-02 | Initial SAP portfolio-level comparison created. |
+| 2027-01-02 | Refreshed against merged Stock, Payables/Treasury, Loans/Investments, platform-security, tracing and Business Action Lineage functionality through #1407; corrected stale capability interpretations and retained explicit verification limits. |
 
 
 ## 9. Entry source-backed capability assessment
@@ -145,16 +146,16 @@ The current registry records 13 canonical identity/governance entries: Entry.Cor
 | SAP capability family | Entry evidence | Correct competitive interpretation |
 |---|---|---|
 | Finance and GL | Books journal commands, ledger integrity, periods, tax, FX, statements and posting rules; registry partial/unverified; #1029 | Meaningful financial core, not yet a claim of complete SAP Finance / close / consolidation parity |
-| AP and spend | Payables supplier matching, invoice posting and Treasury handoff; settlement seam remains; #1030 | P2P foundation, not strategic sourcing, supplier networks or complete payment factory |
+| AP and spend | Payables matching, invoice posting, approved payment-batch handoff to Treasury, signed mounted Payables-to-Treasury delivery with receiver validation, durable acknowledgement/retry/dead-letter handling and Books/Treasury settlement/return evidence; #1030, #1111, #588, #597 | Materially stronger P2P/payment execution foundation; still not strategic sourcing, supplier networks, supplier lifecycle management or a complete global payment factory |
 | AR and customer management | Receivables invoice, adjustment, receipt, application, credit/collections foundations; #1031 | O2C subledger foundation, not SAP Sales/Service/Marketing/Commerce parity |
-| Treasury | Statement import/reconciliation, cash balances, selected payments and event posting; AP settlement callbacks partly incomplete; #1032 | Useful cash-management foundation, not global liquidity, risk and bank connectivity breadth |
-| Inventory / warehouse | Stock is implemented/verified in its stated scope: FIFO/WAC, warehouse/UoM, landed cost, stocktake and Books tie-out; #1036 | Strongest direct SAP SCM overlap; still not manufacturing, MRP, EWM-scale orchestration or transportation planning |
+| Treasury | Statement import/reconciliation, dual-control payments, statement-evidenced provider PAYMENT-to-Books posting, AP payment settlement/return integration and controlled remittance delivery; #1032, #1107, #1133, #1111 | More complete operational cash and payment lifecycle than the prior assessment; still not global liquidity management, treasury risk, broad bank connectivity or advanced cash optimisation |
+| Inventory / warehouse | Stock is implemented/verified in its stated scope: FIFO/WAC, warehouse/UoM, fractional package conversion, immutable warehouse movement history, FEFO expiry exclusion, landed cost, stocktake approval/recount, action-level authority and Books tie-out; #1036, #1120 | Strongest direct SAP SCM overlap, now with stronger warehouse controls and Stock-to-Payables receipt security; still not manufacturing, MRP, EWM-scale orchestration or transportation planning |
 | Assets / EAM | Assets register, depreciation and disposal; #1038 | Fixed-asset accounting, not enterprise maintenance, work orders or asset performance management |
 | Projects | WBS, job costing, time/expense, WIP and PoC foundations; #1039 | Project accounting, not full SAP PS/PPM or resource-staffing breadth |
 | HCM | Payroll gross-to-net and Books posting; #1035 | Payroll is not core HR, talent, recruiting, learning or workforce planning |
-| Loans and leases | Loans implemented/verified within specialist servicing scope; Leases partial/unverified; #1033/#1034 | Meaningful specialist domains, not a universal banking or global lease-administration suite |
-| Investments and Tax | Stage 1 trade/tax-lot workflows; selected Australian workpapers and statutory calculations; #1040/#1037 | Specialist coverage; corporate actions, global tax and enterprise regulatory breadth remain gaps |
-| Platform / integration | Module GUIDs, scoped identities, signed producer dispatch, API/event contracts and outbox recovery; Core partial/unverified; #1329 | Strong architectural foundations, but not SAP BTP ecosystem breadth; audit/provenance and conformance still have explicit owners |
+| Loans and leases | Loans lifecycle, Books posting/control-account roles, approved modification accounting and scoped Treasury/Books boundaries have been materially extended and verified within the declared specialist scope; Leases has operational and Books event contracts but remains partial/unverified; #1033, #1298, #1366, #1368, #1369 | Stronger specialist lending and accounting capability; not a universal banking, hedge-management or global lease-administration suite |
+| Investments and Tax | Stage 1 trade/tax-lot workflows, scoped Books control-balance reconciliation and Investments lifecycle contract participation in Loan hedge-instrument validation; selected Australian workpapers and statutory calculations; #1040, #1126, #1403, #1037 | Specialist coverage with stronger cross-domain controls; corporate actions, broad portfolio management, global tax and enterprise regulatory breadth remain gaps |
+| Platform / integration | Module-owned route authority, module GUID-bound producer identity, signed security envelopes on selected receivers, scoped Books posting, durable outbox/retry, trace-context propagation across module/client/worker/outbox paths, webhook egress policy, broker-independent messaging architecture and Business Action Lineage/report infrastructure; #1108, #1107, #1111, #1120, #1329, #1372–#1375, #1387, #1389, #1406 | Substantially stronger governance, integration and observability foundations; still not SAP BTP's managed integration ecosystem, broad connector catalogue or enterprise process platform. End-to-end lineage remains subject to #1127 AC-05 mounted proof |
 
 ### Material SAP gaps confirmed by the repository map
 
@@ -192,3 +193,23 @@ The comparison is about product capability, not a claim that every SAP deploymen
 Current main `a6e8f4e40ce25bf3d95947e21772089ae403e3e3` now includes [ADR-0041](../adr/0041-business-action-lineage-registry-and-report.md) and the durable [Business Action Lineage and Reporting](../specs/business-action-lineage-and-reporting.md) contract. Entry has a root Business Action ID, append-only evidence pointers, shared Books outbox propagation, a read-only report engine, report-generation audit, per-evidence permission/access-tier filtering and an audit-trail **View action report** entry point.
 
 This improves Entry's audit traceability and access-aware reporting position. However, #1127 remains open at 4/5 verified gates: the final mounted module-to-Books end-to-end proof is not yet established. The existing report test manually inserts synthetic in-memory evidence and is not a mounted business workflow. Treat this as implemented report infrastructure with end-to-end coverage still pending, not universal workflow parity.
+
+
+### Current-main functionality refresh — 2 January 2027
+
+This refresh supersedes the earlier feature-level interpretation where the merged implementation below changes Entry's actual capability. The source-backed status is materially stronger in several areas than the first portfolio crosswalk suggested:
+
+- **Stock / warehouse execution:** #1036 is now closed with its declared Stock scope verified. In addition to FIFO/WAC, landed cost and Books tie-out, the completed work includes stocktake approval/recount/posting, immutable warehouse movement history, fractional package-to-base-unit conversion, FEFO expiry exclusion and action-level Stock authority. #1120 adds a secured Stock-to-Payables receipt-confirmation contract with signed envelope and receiver enforcement. This improves warehouse/inventory control depth but does not create MRP, manufacturing execution, advanced WMS or transportation management.
+- **Payables / payment execution:** #1111 establishes a mounted signed Payables-to-Treasury handoff, including producer/receiver identity, payload digest, entity/ledger/currency/source-account validation, idempotent delivery, acknowledgement, retry and dead-letter behaviour. The earlier description of a bare handoff or wholly missing settlement seam is now stale. Payables remains a partial module, and this does not add sourcing, supplier networks or bank connectivity.
+- **Treasury / bank-evidenced posting:** #1133 adds the provider PAYMENT statement-evidence path into Books, with posting-rule-controlled debit selection and persisted Books event/journal acknowledgements. Combined with #1111 and the existing settlement/return work, this is a more complete payment-to-ledger lifecycle than the prior assessment recorded. Treasury still lacks the breadth of global liquidity, treasury risk and enterprise bank connectivity.
+- **Loans / financial instruments:** #1298, #1366, #1368 and #1369 extend Loan control-account roles, scoped API boundaries, Books posting contracts, approved modification accounting and lifecycle evidence. #1403 adds validation of hedge instruments through the Investments lifecycle contract. These are meaningful specialist finance capabilities, not proof of a full SAP Treasury and Risk Management or enterprise investment-management suite.
+- **Cross-module security and platform controls:** #1372 hardens webhook destination egress policy; #1373–#1375 propagate trace context through module, client, worker and outbox paths; #1387 enforces module-owned route authority; #1389 documents broker-independent messaging architecture. These materially improve security, observability and integration foundations, but do not equal SAP BTP's managed integration, workflow and ecosystem breadth.
+- **Business Action Lineage:** #1406 adds durable root Business Action IDs, append-only evidence pointers, Books outbox propagation, a permission/access-tier-filtered read-only action report and report-generation audit. This strengthens the audit proposition. Do not describe lineage as proven end-to-end for every workflow: #1127 remains 4/5, with its final mounted module-to-Books workflow proof still outstanding.
+
+### Revised competitive conclusion
+
+The earlier assessment understated Entry's progress in controlled inventory, cross-module payment execution, specialist lending accounting, integration security and operational traceability. The corrected comparison is not “Entry is only a ledger plus disconnected subledgers”: the repository now demonstrates increasingly integrated, signed, scoped and auditable workflows between operational modules and Books.
+
+The remaining competitive gap is primarily **breadth and enterprise scale**, not absence of all integration. SAP retains substantial advantages in global finance/localisation, consolidation and close, strategic sourcing and supplier networks, advanced warehouse/manufacturing/supply-chain execution, HCM, CRM/CX, enterprise planning/data, managed integration ecosystem and industry solutions. Entry's Australian statutory reporting conformance remains a separate material limitation; the current AASB/IFRS conformance specification must be read independently and no compliance claim should be inferred from these workflow improvements.
+
+The module registry's partial/unverified classifications are not silently upgraded by this competitive refresh. They remain the formal module-level status until each owning lifecycle issue and registry evidence is reconciled.
