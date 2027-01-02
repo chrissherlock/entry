@@ -8,6 +8,28 @@ import { openReceivablesDatabase } from '../../../../apps/receivables/db.js';
 import { createReceivablesService } from '../../../../apps/receivables/service.js';
 import { createReceivablesApp } from '../../../../apps/receivables/app.js';
 
+function booksMetadataFetch({ currency = 'AUD', taxVersion = () => null } = {}) {
+  return async (url, init) => {
+    if (!String(url).includes('/module-metadata/resolve')) return fetch(url, init);
+    const body = JSON.parse(init.body);
+    const taxVersions = {};
+    for (const code of body.taxCodes || []) {
+      taxVersions[String(code).toUpperCase()] = taxVersion(code, body.effectiveDate);
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ledgerId: body.ledgerId,
+        entityId: body.entityId,
+        effectiveDate: body.effectiveDate,
+        functionalCurrency: currency,
+        taxVersions,
+      }),
+    };
+  };
+}
+
 test('Receivables HTTP API enforces role gates and queues invoices for Books posting', async () => {
   let role = 'ar_specialist';
   let erpGrant = null;
@@ -27,11 +49,10 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
     },
     requireAppAccess: () => (_req, _res, next) => next(),
     getLedgerId: () => 7,
-    resolveEntryLedger: () => ({ resolveLedger: () => ({ currency: 'AUD' }) }),
     idempotencyTtlMs: 5000,
     idempotencyClock: () => new Date(idempotencyNow),
-    resolveEntryTax: () => ({
-      getTaxCodeVersion: (_ledgerId, code, effectiveDate) => code === 'GST_FREE' ? ({
+    fetchImpl: booksMetadataFetch({
+      taxVersion: (code, effectiveDate) => code === 'GST_FREE' ? ({
         taxCodeId: 7, versionId: 1, code: 'GST_FREE', effectiveFrom: effectiveDate,
         rateBps: 0, appliesTo: 'both', isRecoverable: true,
         reportCategory: 'tax_free', isActive: true, provenance: 'test_fixture',
@@ -75,6 +96,14 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
       canAcknowledgeCreditLimitWarnings: false,
       canPrepareCreditLimitExceptions: false,
       canDecideCreditLimitExceptions: false,
+      canReverseReceiptApplications: true,
+      canReverseReceipts: false,
+      canManageDunning: true,
+      canRecordCommunicationDelivery: true,
+      canGenerateStatements: true,
+      canManagePaymentPlans: true,
+      canApprovePaymentPlanAdjustments: false,
+      canViewReports: true,
     });
 
     const reconciliation = await fetch(`${base}/api/v1/reconciliation/control-balances?asOf=2026-12-01&controlAccountCode=AR-CTRL`);
@@ -97,6 +126,14 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
       canAcknowledgeCreditLimitWarnings: false,
       canPrepareCreditLimitExceptions: false,
       canDecideCreditLimitExceptions: false,
+      canReverseReceiptApplications: false,
+      canReverseReceipts: false,
+      canManageDunning: false,
+      canRecordCommunicationDelivery: true,
+      canGenerateStatements: true,
+      canManagePaymentPlans: false,
+      canApprovePaymentPlanAdjustments: false,
+      canViewReports: true,
     });
     const restrictedReceipt = await fetch(`${base}/api/v1/receipts`, {
       method: 'POST',
@@ -255,6 +292,14 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
       canAcknowledgeCreditLimitWarnings: false,
       canPrepareCreditLimitExceptions: false,
       canDecideCreditLimitExceptions: false,
+      canReverseReceiptApplications: false,
+      canReverseReceipts: true,
+      canManageDunning: false,
+      canRecordCommunicationDelivery: false,
+      canGenerateStatements: false,
+      canManagePaymentPlans: false,
+      canApprovePaymentPlanAdjustments: true,
+      canViewReports: true,
     });
     const approverCannotPrepareDebitMemo = await fetch(base + '/api/v1/invoices/' + invoice.id + '/debit-memos', {
       method: 'POST',
@@ -664,9 +709,8 @@ test('Receivables warning invoice path requires dedicated capability and records
     },
     requireAppAccess: () => (_req, _res, next) => next(),
     getLedgerId: () => 7,
-    resolveEntryLedger: () => ({ resolveLedger: () => ({ currency: 'AUD' }) }),
-    resolveEntryTax: () => ({
-      getTaxCodeVersion: (_ledgerId, code) => ({
+    fetchImpl: booksMetadataFetch({
+      taxVersion: (code) => ({
         taxCodeId: 1, versionId: 1, code, isActive: true,
         appliesTo: 'sales', rateBps: 0, isRecoverable: false, reportCategory: 'standard',
       }),
@@ -899,9 +943,8 @@ test('Receivables ordinary invoice route ignores forged internal credit-exceptio
     },
     requireAppAccess: () => (_req, _res, next) => next(),
     getLedgerId: () => 7,
-    resolveEntryLedger: () => ({ resolveLedger: () => ({ currency: 'AUD' }) }),
-    resolveEntryTax: () => ({
-      getTaxCodeVersion: (_ledger, code, effectiveDate) => code === 'GST_FREE' ? ({
+    fetchImpl: booksMetadataFetch({
+      taxVersion: (code, effectiveDate) => code === 'GST_FREE' ? ({
         taxCodeId: 7, versionId: 1, code, effectiveFrom: effectiveDate,
         rateBps: 0, appliesTo: 'sales', isRecoverable: false,
         reportCategory: 'tax_free', isActive: true,
@@ -1176,8 +1219,7 @@ test('Receivables approved credit exception execution API is capability-gated, i
     },
     requireAppAccess: () => (_req, _res, next) => next(),
     getLedgerId: () => ledgerId,
-    resolveEntryLedger: () => ({ resolveLedger: () => ({ currency: 'AUD' }) }),
-    resolveEntryTax: resolveTax,
+    fetchImpl: booksMetadataFetch({ taxVersion: (code, date) => resolveTax().getTaxCodeVersion(ledgerId, code, date) }),
   });
   app.use('/receivables', receivables);
   const server = app.listen(0);

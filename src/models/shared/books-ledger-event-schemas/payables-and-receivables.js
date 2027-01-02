@@ -825,6 +825,44 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
       "$id": "entry://schemas/books/ledger-event/ar.cash.applied/v1"
     },
   }),
+  AR_CASH_APPLICATION_REVERSED: registration({
+    contractId: 'books.event.ar.cash.application.reversed.v1', eventType: 'AR_CASH_APPLICATION_REVERSED',
+    schemaId: 'entry://schemas/books/ledger-event/ar.cash.application.reversed/v1', schemaSha256: '041ceb76baec5101a72a1423bbcc5f574205631ff4aac95ee90446377a68a54e',
+    implementationStatus: 'IMPLEMENTED', producers: [{"module":"entry.books.ar","sourcePath":"apps/receivables/service.js","sourceActionRef":"reverseReceiptApplication()","outboxTable":"ar_events_outbox"}],
+    evidence: ["apps/receivables/service.js::reverseReceiptApplication()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()"], schema: {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["amountCents","receiptId","invoiceId","applicationId","reversalId","customerId"],
+      "properties": {
+        "amountCents": { "type": "integer", "minimum": 1 },
+        "receiptId": { "type": "integer", "minimum": 1 },
+        "invoiceId": { "type": "integer", "minimum": 1 },
+        "applicationId": { "type": "integer", "minimum": 1 },
+        "reversalId": { "type": "integer", "minimum": 1 },
+        "customerId": { "type": "integer", "minimum": 1 }
+      },
+      "forbiddenProperties": ["journalLines","postingLines","glLines","debits","credits","trustedProducer","verifiedSignature","bypassAuth"],
+      "$id": "entry://schemas/books/ledger-event/ar.cash.application.reversed/v1"
+    },
+  }),
+  AR_CASH_RECEIPT_REVERSED: registration({
+    contractId: 'books.event.ar.cash.receipt.reversed.v1', eventType: 'AR_CASH_RECEIPT_REVERSED',
+    schemaId: 'entry://schemas/books/ledger-event/ar.cash.receipt.reversed/v1', schemaSha256: 'a12f49ac3fc04de1c0d85996fed984355646a8bc089493764193893480dff04e',
+    implementationStatus: 'IMPLEMENTED', producers: [{"module":"entry.books.ar","sourcePath":"apps/receivables/service.js","sourceActionRef":"reverseReceipt()","outboxTable":"ar_events_outbox"}],
+    evidence: ["apps/receivables/service.js::reverseReceipt()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()"], schema: {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["amountCents","receiptId","reversalId"],
+      "properties": {
+        "amountCents": { "type": "integer", "minimum": 1 },
+        "receiptId": { "type": "integer", "minimum": 1 },
+        "reversalId": { "type": "integer", "minimum": 1 },
+        "customerId": { "type": ["integer","null"], "minimum": 1 }
+      },
+      "forbiddenProperties": ["journalLines","postingLines","glLines","debits","credits","trustedProducer","verifiedSignature","bypassAuth"],
+      "$id": "entry://schemas/books/ledger-event/ar.cash.receipt.reversed/v1"
+    },
+  }),
   AR_BAD_DEBT_PROVISION: registration({
     contractId: 'books.event.ar.bad.debt.provision.v1', eventType: 'AR_BAD_DEBT_PROVISION',
     schemaId: 'entry://schemas/books/ledger-event/ar.bad.debt.provision/v1', schemaSha256: '15ed757547054f93f038ed601dff6a53fe98599af493844953b3027537c3429b',

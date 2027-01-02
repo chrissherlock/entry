@@ -31,7 +31,7 @@
 - **In Scope:** Customer master & parent-child hierarchies (with contacts & billing/postal addresses for letters), credit limits & holds, invoices, credit memos, debit memos, versioned late-fee policies & assessments, receipts & applications, disputes, collections queues, payment plans, bad-debt provisions & write-offs, durable operational audit, and AR outbox posting.
 - **Out of Scope:** Bank account balances and bank statement reconciliation (`Entry.Treasury`), authoritative GL journals and tax-code catalogue (`Entry.Books`), CRM lead pipelines / quotes.
 
-**Books metadata boundary (current implementation; transport non-conforming):** Receivables service construction currently receives Books `ledger` and Books tax-model proxies through `resolveEntryLedger` / `resolveEntryTax`. It calls `ledger.resolveLedger()` to obtain functional currency and `tax.getTaxCodeVersion()` to resolve effective-dated Books tax-code metadata directly in-process. These are Books-owned business queries, not neutral shared primitives. The target is to call published, authenticated Books API endpoints with explicit tenant/book/ledger/entity scope; remove the injected Books model resolvers under #1031 AC-08.1.
+**Books metadata boundary (implemented #1031 AC-08.1):** Receivables obtains ledger functional currency and effective-dated tax-code versions through the published authenticated Books endpoint `POST /api/v1/module-metadata/resolve`. The client `apps/receivables/books-metadata-client.js` sends a signed `X-Entry-Module-Auth` HMAC and v2 `X-Entry-Security-Envelope` (producer `entry.books.ar`, recipient `entry.books`, capability `books:metadata:read`) with explicit ledger/entity/effective-date scope. Books validates caller authority, ledger authorization, entity scope, active ledger and tax-code effective-date versions. Receivables runtime composition passes no Books ledger or tax model object and no `resolveEntryLedger`/`resolveEntryTax` resolver; unavailable or malformed Books metadata fails closed.
 
 **Projects billing boundary (current implementation):** `Entry.Receivables` remains the authoritative customer-invoice owner. Projects' `billUnbilledWip()` currently updates local project time/expense rows to `BILLED` and stores an `invoiceRef`; it does not call the Receivables `createInvoice()` service, receive an AR invoice ID or persist a Receivables acknowledgement. The Projects→Receivables billing hand-off is a target contract, not a current production integration. [#1117](https://github.com/chrissherlock/entry/issues/1117) owns the durable request/acknowledgement contract and production wiring.
 
@@ -123,6 +123,8 @@ stateDiagram-v2
 | `AR_CASH_APPLIED` | Unapplied Customer Cash Control Liability | `ACCOUNTS_RECEIVABLE` Control Asset |
 | `AR_BAD_DEBT_PROVISION` | Bad Debt Expense | Allowance for Doubtful Accounts (contra-asset control) |
 | `AR_WRITE_OFF` | Allowance for Doubtful Accounts | `ACCOUNTS_RECEIVABLE` Control Asset |
+| `AR_CASH_APPLICATION_REVERSED` | `ACCOUNTS_RECEIVABLE` Control Asset | Unapplied Customer Cash Control Liability |
+| `AR_CASH_RECEIPT_REVERSED` | Unapplied Customer Cash Control Liability | AR Cash Clearing Control Asset |
 
 ### Credit-limit policy and exception lifecycle (`#184`)
 
@@ -145,7 +147,7 @@ Credit-limit policy is ledger-scoped and must be read from server-side persisted
 - All policy, capability, actor, and audit lookups fail closed. Policy persistence and append-only actor audit share one database transaction. The implemented warning path also commits invoice, invoice lines, Books outbox and warning audit in one transaction; the approval-required path must preserve the same atomicity when it ships.
 - The invoice API must return structured breach details and the required next action; it must not trust a client-supplied exposure, acknowledgement, approval flag, role, or actor identity.
 
-**Current implementation boundary:** The policy control plane is implemented: `GET /credit-limit-policies`, `POST /credit-limit-policies`, and `POST /credit-limit-policies/:id/close` are ledger-scoped and capability-gated; policy versions are effective-dated, immutable except for one attributable closure, and every mutation is append-only audited. The workbench capability response exposes dedicated policy and exception permissions. **`HARD_STOP` and `WARN_AND_ACKNOWLEDGE` can be configured.** Under warning mode, only a principal with the explicit warning-acknowledgement capability can acknowledge a current breach, and the reason, exact invoice intent, policy version and all customer/ancestor breaches are recorded atomically with the invoice and Books outbox event. Missing policy, missing capability, missing reason, unavailable audit storage, manual credit holds, and blocked/inactive customer states fail closed. `APPROVAL_REQUIRED` remains disabled and returns `409 CREDIT_LIMIT_POLICY_MODE_NOT_AVAILABLE` until #814 delivers the independent-checker lifecycle. No pending-credit-approval invoice lifecycle or exception UI is available yet. Do not simulate approval by allowing an `ar_approver` to bypass `CREDIT_LIMIT_EXCEEDED` on the existing invoice-create route.
+**Current implementation boundary (#1031 reconciliation):** The policy control plane is implemented: `GET /credit-limit-policies`, `POST /credit-limit-policies`, and `POST /credit-limit-policies/:id/close` are ledger-scoped and capability-gated; policy versions are effective-dated, immutable except for one attributable closure, and every mutation is append-only audited. The workbench capability response exposes dedicated policy and exception permissions. **`HARD_STOP`, `WARN_AND_ACKNOWLEDGE` and `APPROVAL_REQUIRED` are implemented.** Under warning mode, only a principal with the explicit warning-acknowledgement capability can acknowledge a current breach, and the reason, exact invoice intent, policy version and all customer/ancestor breaches are recorded atomically with the invoice and Books outbox event. Under approval-required mode, preparation persists an immutable request without invoice or Books event; an independent checker with `receivables:credit_limit:approve_override` approves or rejects, and only approved execution re-evaluates current exposure/policy and atomically creates the invoice and Books event. Missing policy, missing capability, missing reason, unavailable audit storage, manual credit holds, and blocked/inactive customer states fail closed. Evidence: `receivables-http.test.js`, `receivables-credit-policy*.test.js` and `receivables-credit-exception*.test.js`.
 
 ### 4.1 Invoice and Credit-Memo Tax Contract (`ADR-0013`) {#41-invoice-and-credit-memo-tax-contract}
 Every invoice line carries an explicit Books `taxCode`, `sourceLineId`, `quantityMilli`, `unitPriceCents`, and extended amount. Books validates active sales-applicable effective-dated versions (`ADR-0015`), rejects missing/mismatched breakdowns, and returns authoritative per-line tax allocations. Partial credit memos calculate tax as the delta in rounded cumulative source-line tax against the original invoice allocation — never recalculating with a newer rate.
@@ -168,13 +170,15 @@ erDiagram
     ar_payment_plans ||--|{ ar_payment_plan_installments : "schedule"
 ```
 
-- **Tables (`data/apps/receivables/<slug>.db`):** `ar_customers` (including `billing_address_json` with street/suburb/state/postcode/country + repeatable `contacts` array, `shipping_address_json`, `parent_customer_id`, `credit_limit_cents`, `credit_hold_flag`), `ar_invoices`, `ar_invoice_lines`, `ar_late_fee_policies`, `ar_receipts`, `ar_receipt_applications`, `ar_disputes`, `ar_collection_activities`, `ar_payment_plans`, `ar_payment_plan_installments`, `ar_bad_debt_provisions`, `ar_write_offs`, `ar_events_outbox`, `idempotency_keys`, `ar_operational_audit` (append-only triggers), `ar_migration_log`.
+- **Tables (`data/apps/receivables/<slug>.db`):** `ar_customers` (including `billing_address_json` with street/suburb/state/postcode/country + repeatable `contacts` array, `shipping_address_json`, `parent_customer_id`, `credit_limit_cents`, `credit_hold_flag`), `ar_invoices`, `ar_invoice_lines`, `ar_late_fee_policies`, `ar_receipts`, `ar_receipt_applications`, `ar_receipt_application_reversals`, `ar_receipt_reversals`, `ar_disputes`, `ar_collection_activities`, `ar_customer_communications`, `ar_dunning_schedules`, `ar_customer_statements`, `ar_payment_plans`, `ar_payment_plan_installments`, `ar_payment_plan_adjustments`, `ar_bad_debt_provisions`, `ar_write_offs`, `ar_events_outbox`, `idempotency_keys`, `ar_operational_audit` (append-only triggers), `ar_migration_log`.
 
 ---
 
 ## 7. Outbox, Inter-Module Flows & Event Contracts
 
 - **Delivery recovery and producer authority (#1108):** `POST /receivables/api/v1/outbox/dispatch` requires authentication, the explicit `receivables:outbox:releaser` subrole, a positive-integer authorised ledger context, and the server-resolved producer module GUID; caller-supplied `X-Module-Guid`/`body.moduleGuid` substitution is rejected fail-closed with `403 PRODUCER_MODULE_GUID_SPOOFING_REJECTED` (`#1303`). Dispatch reuses the immutable payload and idempotency key, forwards the initiating principal, and attaches the signed `X-Entry-Module-Auth` and `v2` `X-Entry-Security-Envelope` headers. `receivables:invoice:approve` and `receivables:receipt:create` do not authorise outbox dispatch.
+- **Reversal events (#1031 AC-03.2):** Application reversal emits `AR_CASH_APPLICATION_REVERSED` (Dr AR / Cr Unapplied Cash) and receipt reversal emits `AR_CASH_RECEIPT_REVERSED` (Dr Unapplied Cash / Cr AR Cash Clearing). Reversal requires a reason, preserves original application/receipt identity, creates append-only audit rows and only updates local balances/state after Books acknowledgement. A reversed application restores the invoice balance and receipt unapplied cash for reapplication; receipt reversal requires all applications reversed/posted and the receipt fully unapplied.
+- **Books metadata API (#1031 AC-08.1):** `POST /api/v1/module-metadata/resolve` in Books is authenticated by Receivables HMAC and v2 envelope with capability `books:metadata:read`; it returns functional currency and effective-dated tax snapshots for explicit ledger/entity/date/tax codes. Receivables metadata client is `apps/receivables/books-metadata-client.js`.
 
 ```mermaid
 sequenceDiagram
@@ -233,15 +237,16 @@ flowchart LR
 ---
 
 ## 10. REST API Surface & Functional Mapping (`/receivables/api/v1/*`)
-- **Customers & Credit:** `GET/POST /customers`, `GET /customers/:id/credit-exposure`, `POST /customers/:id/credit-hold` *(idempotent)*, `GET/POST /credit-limit-policies`, `POST /credit-limit-policies/:id/close` *(dedicated credit-policy capability; idempotent mutations; only HARD_STOP currently enabled)*.
-- **Invoices & Adjustments:** `GET/POST /invoices`, `GET /invoices/:id/credit-memo-source`, `POST /invoices/:id/credit-memos`, `GET /invoices/:id/adjustment-source`, `POST /invoices/:id/debit-memos`, `GET/POST /late-fee-policies`, `POST /invoices/:id/late-fees/assess`, `GET /adjustments`, `GET /adjustments/:id`, `POST /adjustments/:id/approve|reject`, `POST /invoices/:id/write-offs`, `POST /write-offs/:id/approve`.
-- **Receipts, Aging & Collections:** `GET /aging`, `GET/POST /receipts`, `GET /receipts/unapplied`, `POST /receipts/:id/applications`, `GET/POST /disputes`, `POST /disputes/:id/resolve`, `GET /collections/queue`, `POST /collections/activities`, `POST /payment-plans`, `POST /payment-plans/:id/approve`, `POST /bad-debt-provisions`.
+- **Customers & Credit:** `GET/POST /customers`, `GET /customers/:id/credit-exposure`, `POST /customers/:id/credit-hold` *(idempotent)*, `GET/POST /credit-limit-policies`, `POST /credit-limit-policies/:id/close`, `GET/POST /credit-limit-exception-requests`, `GET /credit-limit-exception-requests/:id`, `POST /credit-limit-exception-requests/:id/approve|reject|execute`.
+- **Invoices & Adjustments:** `GET/POST /invoices`, `GET /invoices/:id/credit-memo-source`, `POST /invoices/:id/credit-memos`, `GET /invoices/:id/adjustment-source`, `POST /invoices/:id/debit-memos`, `GET/POST /late-fee-policies`, `POST /invoices/:id/late-fees/assess`, `GET /adjustments`, `GET /adjustments/:id`, `POST /adjustments/:id/approve|reject`, `POST /invoices/:id/write-offs`, `POST /write-offs/:id/approve|reject`.
+- **Receipts, Aging & Collections:** `GET /aging`, `GET/POST /receipts`, `GET /receipts/unapplied`, `POST /receipts/:id/applications`, `POST /receipt-applications/:id/reverse`, `POST /receipts/:id/reverse`, `GET/POST /dunning-schedules`, `POST /dunning/run`, `GET /communications`, `POST /communications/:id/delivery`, `POST /disputes/:id/communications`, `GET/POST /disputes`, `POST /disputes/:id/resolve`, `GET /collections/queue`, `POST /collections/activities`, `GET/POST /payment-plans`, `POST /payment-plans/:id/approve`, `POST /payment-plans/:id/installments/:installmentId/record`, `POST /payment-plans/:id/adjust`, `POST /bad-debt-provisions`.
+- **Statements & Reporting:** `GET/POST /customers/:id/statements`, `GET /statements`, `GET /statements/:id`, `GET /reports/metrics` (ageing, DSO, best-possible DSO, BQI, CEI and collection performance).
 - **Audit, Outbox & Tie-Out:** `GET /audit`, `GET /workbench/capabilities`, `GET /reconciliation/control-balances`, `GET /outbox` (authenticated), `POST /outbox/dispatch` (requires `receivables:outbox:releaser`, valid ledger scope and server-resolved producer identity; `#1108`).
 
 ---
 
 ## 11. Common Platform Functionality & Shared Infrastructure
-Shared outbox dispatcher (`ADR-0018`), durable idempotency key store (`#134`), append-only audit triggers (`#185`), Books tax configuration (`GET /api/v1/tax/config`), correlated tracing (`ADR-0014`), and v2.0 Daintree design system.
+Shared outbox dispatcher (`ADR-0018`), durable idempotency key store (`#134`), append-only audit triggers (`#185`), published Books ledger/tax metadata API (`POST /api/v1/module-metadata/resolve`, #1031 AC-08.1), correlated tracing (`ADR-0014`), and v2.0 Daintree design system.
 
 ---
 
@@ -287,7 +292,35 @@ Shared outbox dispatcher (`ADR-0018`), durable idempotency key store (`#134`), a
 ---
 
 ## 14. Test & Verification Matrix
-- `test/integration/modules/receivables/*.test.js` (credit limits, line-level tax, partial credit memos, debit memos, late fees, durable idempotency, operational audit)
+
+### 14.1 Requirement traceability (#1031 AC-01.1)
+
+| Requirement ID | Capability / contract | Disposition | Evidence |
+|---|---|---|---|
+| AR-REQ-01 | Customer hierarchy, contacts/addresses, exposure, subtree limits/holds | VERIFIED | `receivables-module.test.js`, `receivables-credit-exposure.test.js`, `receivables-http.test.js` |
+| AR-REQ-02 | Multi-line tax-classified invoicing, integer rounding, functional currency | VERIFIED | `receivables-module.test.js`, `receivables-http.test.js`, metadata API tests |
+| AR-REQ-03 | Credit/debit memos, late fees, partial tax reversal, source balance | VERIFIED | `receivables-module.test.js`, `receivables-adjustments-workbench.test.js`, `receivables-http.test.js` |
+| AR-REQ-04 | Receipts, remittance matching, partial/split applications, unapplied cash, duplicate protection | VERIFIED | `receivables-module.test.js`, `receivables-outbox-dispatch-authority.test.js` |
+| AR-REQ-05 | Receipt/application reversal, reapplication and compensating Books events | VERIFIED | `receivables-lifecycle-completion.test.js` (#1031 AC-03.2) |
+| AR-REQ-06 | Dunning schedules, reminders, escalation, delivery evidence | VERIFIED | `receivables-lifecycle-completion.test.js` (#1031 AC-04.1) |
+| AR-REQ-07 | Disputes/deductions, resolution gates, communication delivery | VERIFIED | `receivables-module.test.js`, `receivables-lifecycle-completion.test.js` |
+| AR-REQ-08 | Customer statements, opening/closing/aging and delivery status | VERIFIED | `receivables-lifecycle-completion.test.js` (#1031 AC-05.1) |
+| AR-REQ-09 | Payment-plan installments, missed/default handling, adjustments and follow-up | VERIFIED | `receivables-module.test.js`, `receivables-lifecycle-completion.test.js` |
+| AR-REQ-10 | Credit HARD_STOP/WARN/APPROVAL_REQUIRED, maker/checker, SoD | VERIFIED | `receivables-http.test.js`, `receivables-credit-policy*.test.js`, `receivables-credit-exception*.test.js` |
+| AR-REQ-11 | Write-offs, bad-debt provisions and risk-class reporting | VERIFIED | `receivables-module.test.js`, `receivables-http.test.js` |
+| AR-REQ-12 | Route-level action authorization and denial without state change | VERIFIED | `receivables-http.test.js`, `receivables-lifecycle-completion.test.js`, route-authority coverage tests |
+| AR-REQ-13 | Ageing, DSO, best-possible DSO, BQI, CEI and collection-performance metrics | VERIFIED | `receivables-lifecycle-completion.test.js` (#1031 AC-07.1) |
+| AR-REQ-14 | Role-appropriate workbench/capability exposure | VERIFIED | `receivables-http.test.js`, `receivables-ui.test.js`, v2 satellite workbench config |
+| AR-REQ-15 | Published authenticated Books metadata APIs; no direct model injection | VERIFIED | `receivables-books-metadata-api.test.js`, `receivables-http.test.js`, full-app reconciliation test |
+| AR-REQ-16 | Durable actor attribution, audit history and invoice-to-cash reconciliation | VERIFIED | `receivables-operational-audit.test.js`, `receivables-lifecycle-completion.test.js`, `receivables-books-reconciliation-tenant.test.js` |
+| AR-REQ-17 | Projects→Receivables billable WIP hand-off | DEFERRED | [#1117](https://github.com/chrissherlock/entry/issues/1117) |
+| AR-REQ-18 | Foreign-currency AR transaction/FX lifecycle | DEFERRED | [#126](https://github.com/chrissherlock/entry/issues/126) |
+| AR-REQ-19 | External email provider/PDF transport | DEFERRED | Delivery evidence is recorded; external provider transport remains extension work |
+
+### 14.2 Test suites
+
+- `test/integration/modules/receivables/*.test.js` (customer/credit/invoice, tax, adjustments, receipts, disputes, payment plans, write-offs, operational audit, HTTP authority, reversals/dunning/statements/metrics)
+- `test/integration/cross-module/receivables-books-metadata-api.test.js`
 - `test/integration/cross-module/receivables-books-reconciliation-tenant.test.js`
 - Playwright E2E acceptance suite for debit memos, late fees, and keyboard focus (`#218`, `#235`)
 
@@ -301,14 +334,14 @@ Shared outbox dispatcher (`ADR-0018`), durable idempotency key store (`#134`), a
 
 ## 15.1 Books immutable v1 event payload schemas
 
-The Books receiver's eight Receivables v1 payload schemas are published in `src/models/shared/books-ledger-event-schemas/payables-and-receivables.js` and tested in `test/contracts/events/payables-and-receivables-ledger-event-schema-artifacts.test.js`. The schemas preserve the producer constructors in `apps/receivables/service.js`:
+The Books receiver's ten Receivables v1 payload schemas are published in `src/models/shared/books-ledger-event-schemas/payables-and-receivables.js` and tested in `test/contracts/events/payables-and-receivables-ledger-event-schema-artifacts.test.js`. The schemas preserve the producer constructors in `apps/receivables/service.js`:
 
 - Invoice, credit memo, debit memo and late-fee events carry integer-cent totals and non-empty line arrays with source-line ID, line number, amount and tax code. Optional tax snapshots include tax-code ID/version, rate basis points, applicability, recoverability and report category. Invoice lines do not acquire quantity/unit-price fields that their producer does not send.
 - `AR_INVOICE_POSTED`, `AR_CREDIT_MEMO_POSTED`, `AR_DEBIT_MEMO_POSTED` and `AR_LATE_FEE_POSTED` have distinct fixed invoice types. Credit memos identify `originalInvoiceId`; debit memos and late fees identify `relatedInvoiceId`.
 - `AR_CASH_RECEIVED` permits absent or null customer scope for an unidentified customer receipt and preserves the producer's receipt-method allow-list. `AR_BAD_DEBT_PROVISION` likewise permits absent or null customer scope, an empty default risk class or one of `LOW`, `STANDARD`, `ELEVATED`, `HIGH`, `UNRATED`, and the `YYYY-MM` period.
 - `AR_CASH_APPLIED` and `AR_WRITE_OFF` preserve their own application/write-off identity and invoice/receipt references.
-
-These are receiver-owned validation artifacts only. They do not change Receivables workflow, accounting treatment or the live Books validator; runtime exact-pair integration remains #1269 AC-03.1.
+- `AR_CASH_APPLICATION_REVERSED` preserves original application/receipt/invoice references and reversal identity; `AR_CASH_RECEIPT_REVERSED` preserves receipt/reversal identity and nullable customer scope. Both are implemented producer-backed events with fixed Books compensating handlers.
+- Runtime exact-pair integration is implemented and verified by the live Books validator, schema registry tests and `receivables-lifecycle-completion.test.js`.
 
 ## 16. Document History
 
@@ -321,3 +354,5 @@ These are receiver-owned validation artifacts only. They do not change Receivabl
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
 | `1.2` | `2026-12-24` | Added dedicated credit-policy Permission DAG roles, audited effective-dated policy API and fail-closed restriction to HARD_STOP until warning/approval runtime workflows are merged. | `#812` |
 | `1.3` | `2026-12-24` | Implemented capability-gated warning acknowledgement with exact invoice/breach snapshot and atomic invoice, Books outbox and audit commit; approval-required remains disabled. | `#813` |
+| `1.4` | `2027-01-03` | Reconciled module requirements and stale approval-mode text; documented verified APPROVAL_REQUIRED lifecycle and route authority. | `#814`, `#815`, `#836`, `#1031` |
+| `1.5` | `2027-01-03` | Implemented published authenticated Books metadata API boundary, receipt/application reversal events, dunning/delivery tracking, statements, payment-plan execution/adjustment, metrics and workbench capability/tab exposure. | `#1031` |

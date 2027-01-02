@@ -651,6 +651,7 @@ All endpoints live under `/api/v1/*`, require session/token authentication, enfo
 | `GET /api/v1/posting-rules` | List configured intent-to-GL rules | `ledger.view` or Admin Duty | — | `200 { rules }` | `401`, `403` |
 | `POST /api/v1/posting-rules/seed-defaults` | Seed recommended default rules | `accounts.manage` or Admin Duty | Idempotent | `201 { seededCount }` | `403` |
 | `POST /api/v1/ledger-events` | Authoritative trusted satellite event inbox | Authenticated + HMAC producer | **Required** `Idempotency-Key` | `{ eventType, sourceSystem, effectiveDate, payload }` → `201 { eventId, journalEntryId }` | `400`, `403`, `409`, `423` |
+| `POST /api/v1/module-metadata/resolve` | Published Books ledger/tax metadata query for Receivables (#1031 AC-08.1) | Authenticated + Receivables HMAC + v2 security envelope (`books:metadata:read`) | **Required** `Idempotency-Key` | `{ ledgerId, entityId, effectiveDate, taxCodes }` → `200 { ledgerId, entityId, effectiveDate, functionalCurrency, taxVersions }` | `400`, `403`, `404`, `503` |
 | `POST /api/v1/accounting/commands` | Execute canonical accounting command | Command-scoped RBAC | **Required** | `{ commandType, payload }` → `200/201` | `400`, `403`, `423` |
 | `GET /api/v1/reports/trial-balance` | Trial Balance (as-of date) | `ledger.view` | — | `200 { rows, totalDebitCents, totalCreditCents, isBalanced }` | `401`, `403` |
 | `GET /api/v1/reports/balance-sheet` | Balance Sheet (`Assets = Liab + Equity`) | `ledger.view` | — | `200 { assets, liabilities, equity, isBalanced }` | `401`, `403` |

@@ -18,8 +18,8 @@ test('#1197 & #1131: interaction registry traces every Books command, every supp
   assert.equal(result.counts.events, SUPPORTED_LEDGER_EVENT_TYPES.length);
   assert.ok(result.counts.nonPosting >= 10, 'Expected distinct non-posting query/acknowledgement/handoff/governance interactions');
   assert.equal(result.counts.total, result.counts.commands + result.counts.events + result.counts.nonPosting);
-  assert.equal(result.counts.sourceBackedProducers, 54); // Source-backed declarations include IMPLEMENTED and PARTIAL paths.
-  assert.equal(result.counts.verifiedProducers, 43); // Only IMPLEMENTED event producers are production-verified.
+  assert.equal(result.counts.sourceBackedProducers, 56); // Source-backed declarations include IMPLEMENTED and PARTIAL paths.
+  assert.equal(result.counts.verifiedProducers, 45); // Only IMPLEMENTED event producers are production-verified.
   assert.equal(result.counts.partialProducers, 11); // Source exists, but production reachability/conformance is incomplete.
   assert.equal(result.counts.handlerOnlyEvents, 18);
   assert.equal(result.counts.schemaGaps, 0, 'Every registered interaction must have a machine-readable payloadSchema');

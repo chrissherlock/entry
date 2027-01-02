@@ -43,7 +43,7 @@ const RAW_CROSS_MODULE_PRODUCER_GRANTS = {
     'entry.stock': ['stock:purchase_receipt:sync'],
   },
   'entry.receivables': {
-    'entry.books': ['books:ledger_events:post'],
+    'entry.books': ['books:ledger_events:post', 'books:metadata:read'],
     'entry.projects': ['projects:billing:ack'],
   },
   'entry.treasury': {

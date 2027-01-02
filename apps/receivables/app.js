@@ -9,6 +9,7 @@ import { resolveTrustedProducerModuleGuid } from '../../src/models/shared/produc
 import { fileURLToPath } from 'node:url';
 import { openReceivablesDatabase } from './db.js';
 import { createReceivablesService, ReceivablesError } from './service.js';
+import { fetchReceivablesBooksMetadata } from './books-metadata-client.js';
 import { createIdempotencyMiddleware } from '../../src/middleware/idempotency.js';
 import { getCurrentTraceContext } from '../../packages/shared-runtime/index.js';
 import { mapModuleGrantToCapabilities } from '../../src/models/auth/permission-graph.js';
@@ -30,8 +31,7 @@ export function createReceivablesApp({
   requireSubrole = null, requireCapabilityNode = null,
   getLedgerId = null,
   resolveModuleGuid = (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: Boolean(req?.system?.erpGuid) }),
-  resolveEntryLedger = null,
-  resolveEntryTax = null,
+  fetchImpl = null,
   idempotencyTtlMs,
   idempotencyClock = () => new Date(),
 } = {}) {
@@ -54,14 +54,11 @@ export function createReceivablesApp({
       entry = {
         receivablesDb,
         service: createReceivablesService(receivablesDb, {
-          getLedgerCurrency(ledgerId) {
-            const ledgerModel = typeof resolveEntryLedger === 'function' ? resolveEntryLedger() : null;
-            const resolved = ledgerModel?.resolveLedger?.(Number(ledgerId));
-            return resolved?.currency || null;
+          getLedgerCurrency() {
+            throw new Error('Books ledger metadata must be resolved through the published Books API.');
           },
-          getTaxCodeVersion(ledgerId, code, effectiveDate) {
-            const taxModel = typeof resolveEntryTax === 'function' ? resolveEntryTax() : null;
-            return taxModel?.getTaxCodeVersion?.(Number(ledgerId), code, effectiveDate) || null;
+          getTaxCodeVersion() {
+            throw new Error('Books tax metadata must be resolved through the published Books API.');
           },
         }),
       };
@@ -76,6 +73,23 @@ export function createReceivablesApp({
 
   function ledgerIdFor(req) {
     return typeof getLedgerId === 'function' ? getLedgerId(req) : 1;
+  }
+
+  async function loadBooksMetadata(req, { ledgerId, entityId, effectiveDate, taxCodes = [] }) {
+    const authHeaders = {};
+    if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
+    if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
+    return fetchReceivablesBooksMetadata({
+      booksBaseUrl: resolveTrustedErpBooksBaseUrl(req),
+      ledgerId: Number(ledgerId),
+      entityId: String(entityId || 'default'),
+      effectiveDate: String(effectiveDate),
+      taxCodes,
+      moduleGuid: resolveModuleGuid(req, 'receivables'),
+      tenantErpGuid: req.identityContext?.tenantErpGuid || req.system?.erpGuid || 'default',
+      authHeaders,
+      ...(typeof fetchImpl === 'function' ? { fetchImpl } : {}),
+    });
   }
 
   function handleError(res, req, err) {
@@ -270,6 +284,14 @@ export function createReceivablesApp({
       canAcknowledgeCreditLimitWarnings: hasCapability(req, 'receivables:credit_limit:acknowledge_warning'),
       canPrepareCreditLimitExceptions: hasCapability(req, 'receivables:credit_limit:prepare_exception'),
       canDecideCreditLimitExceptions: hasCapability(req, 'receivables:credit_limit:approve_override'),
+      canReverseReceiptApplications: hasDomainRole(req, ['ar_cash_applier'], { legacyRoles: ['ar_specialist'] }),
+      canReverseReceipts: hasDomainRole(req, ['ar_approver']),
+      canManageDunning: hasDomainRole(req, ['collections_specialist'], { legacyRoles: ['ar_specialist'] }),
+      canRecordCommunicationDelivery: hasDomainRole(req, ['collections_specialist', 'ar_billing_clerk'], { legacyRoles: ['ar_specialist', 'bookkeeper'] }),
+      canGenerateStatements: hasDomainRole(req, ['ar_billing_clerk'], { legacyRoles: ['ar_specialist'] }),
+      canManagePaymentPlans: hasDomainRole(req, ['collections_specialist'], { legacyRoles: ['ar_specialist'] }),
+      canApprovePaymentPlanAdjustments: hasDomainRole(req, ['ar_approver']),
+      canViewReports: hasDomainRole(req, ['ar_billing_clerk', 'ar_approver', 'collections_specialist', 'credit_analyst'], { legacyRoles: ['ar_specialist', 'bookkeeper'] }),
     });
   });
 
@@ -402,13 +424,27 @@ export function createReceivablesApp({
   router.post('/api/v1/credit-limit-exception-requests/:id/execute',
     requireCapability('receivables:credit_limit:approve_override'),
     requireFinancialIdempotencyKey,
-    (req, res) => {
+    async (req, res) => {
       try {
         const { service } = getContext(req);
+        const ledgerId = ledgerIdFor(req);
+        const requestView = service.getCreditLimitExceptionRequest(ledgerId, req.params.id);
+        let booksMetadata = null;
+        if (requestView?.status === 'PENDING_APPROVAL' && requestView.invoiceSnapshot) {
+          const intent = requestView.invoiceSnapshot;
+          const taxCodes = Array.isArray(intent.lines) ? intent.lines.map((line) => line?.taxCode).filter(Boolean) : [];
+          booksMetadata = await loadBooksMetadata(req, {
+            ledgerId: ledgerIdFor(req),
+            entityId: intent.entityId || req.headers['x-entity-id'] || 'default',
+            effectiveDate: intent.issueDate || new Date().toISOString().slice(0, 10),
+            taxCodes,
+          });
+        }
         const result = service.executeApprovedCreditLimitException(
-          ledgerIdFor(req), req.params.id, auditActorFor(req), {
+          ledgerId, req.params.id, auditActorFor(req), {
             requestId: req.requestId || '',
             traceId: auditTraceId(),
+            booksMetadata,
           }
         );
         res.status(result.stale ? 409 : 200).json({ ...result, requestId: req.requestId || null });
@@ -481,13 +517,21 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
-  router.post('/api/v1/invoices', requireDomainRole(['ar_billing_clerk', 'ar_approver', 'credit_warning_acknowledger'], { legacyRoles: ['ar_specialist', 'bookkeeper'] }), requireFinancialIdempotencyKey, (req, res) => {
+  router.post('/api/v1/invoices', requireDomainRole(['ar_billing_clerk', 'ar_approver', 'credit_warning_acknowledger'], { legacyRoles: ['ar_specialist', 'bookkeeper'] }), requireFinancialIdempotencyKey, async (req, res) => {
     try {
       const { service } = getContext(req);
+      const ledgerId = ledgerIdFor(req);
+      const entityId = req.headers['x-entity-id'] || req.body?.entityId || 'default';
+      const issueDate = req.body?.issueDate ? String(req.body.issueDate) : new Date().toISOString().slice(0, 10);
+      const taxCodes = Array.isArray(req.body?.lines)
+        ? req.body.lines.map((line) => line?.taxCode).filter(Boolean)
+        : [];
+      const booksMetadata = await loadBooksMetadata(req, { ledgerId, entityId, effectiveDate: issueDate, taxCodes });
       const result = service.createInvoice({
         ...(req.body || {}),
-        ledgerId: ledgerIdFor(req),
-        entityId: req.headers['x-entity-id'] || req.body?.entityId || 'default',
+        ledgerId,
+        entityId,
+        booksMetadata,
         requestId: req.requestId || '',
         actor: auditActorFor(req),
         traceId: auditTraceId(),
@@ -529,11 +573,18 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
-  router.post('/api/v1/invoices/:id/debit-memos', requireDomainRole(['ar_billing_clerk'], { legacyRoles: ['ar_specialist'] }), requireFinancialIdempotencyKey, (req, res) => {
+  router.post('/api/v1/invoices/:id/debit-memos', requireDomainRole(['ar_billing_clerk'], { legacyRoles: ['ar_specialist'] }), requireFinancialIdempotencyKey, async (req, res) => {
     try {
+      const ledgerId = ledgerIdFor(req);
+      const entityId = req.headers['x-entity-id'] || req.body?.entityId || 'default';
+      const memoDate = req.body?.memoDate ? String(req.body.memoDate) : new Date().toISOString().slice(0, 10);
+      const taxCodes = Array.isArray(req.body?.lines)
+        ? req.body.lines.map((line) => line?.taxCode).filter(Boolean)
+        : [];
+      const booksMetadata = await loadBooksMetadata(req, { ledgerId, entityId, effectiveDate: memoDate, taxCodes });
       const result = getContext(req).service.createDebitMemo({
-        ...(req.body || {}), ledgerId: ledgerIdFor(req), invoiceId: req.params.id,
-        entityId: req.headers['x-entity-id'] || req.body?.entityId || 'default',
+        ...(req.body || {}), ledgerId, invoiceId: req.params.id,
+        entityId, booksMetadata,
         requestId: req.requestId || '', actor: auditActorFor(req), traceId: auditTraceId(),
       });
       res.status(202).json({ ...result, requestId: req.requestId || null });
@@ -574,11 +625,19 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
-  router.post('/api/v1/invoices/:id/late-fees/assess', requireDomainRole(['ar_billing_clerk'], { legacyRoles: ['ar_specialist'] }), requireFinancialIdempotencyKey, (req, res) => {
+  router.post('/api/v1/invoices/:id/late-fees/assess', requireDomainRole(['ar_billing_clerk'], { legacyRoles: ['ar_specialist'] }), requireFinancialIdempotencyKey, async (req, res) => {
     try {
-      const result = getContext(req).service.createLateFee({
-        ...(req.body || {}), ledgerId: ledgerIdFor(req), invoiceId: req.params.id,
-        entityId: req.headers['x-entity-id'] || req.body?.entityId || 'default',
+      const { service, receivablesDb } = getContext(req);
+      const ledgerId = ledgerIdFor(req);
+      const entityId = req.headers['x-entity-id'] || req.body?.entityId || 'default';
+      const assessmentDate = req.body?.assessmentDate ? String(req.body.assessmentDate) : new Date().toISOString().slice(0, 10);
+      const taxCodes = receivablesDb.prepare(
+        'SELECT DISTINCT tax_code AS taxCode FROM ar_late_fee_policies WHERE ledger_id = ? AND is_active = 1'
+      ).all(Number(ledgerId || 1)).map((row) => row.taxCode).filter(Boolean);
+      const booksMetadata = await loadBooksMetadata(req, { ledgerId, entityId, effectiveDate: assessmentDate, taxCodes });
+      const result = service.createLateFee({
+        ...(req.body || {}), ledgerId, invoiceId: req.params.id,
+        entityId, booksMetadata,
         requestId: req.requestId || '', actor: auditActorFor(req), traceId: auditTraceId(),
       });
       res.status(202).json({ ...result, requestId: req.requestId || null });
@@ -686,6 +745,159 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
+  router.post('/api/v1/receipt-applications/:id/reverse', requireDomainRole(['ar_cash_applier'], { legacyRoles: ['ar_specialist'] }), requireFinancialIdempotencyKey, (req, res) => {
+    try {
+      const result = getContext(req).service.reverseReceiptApplication({
+        ledgerId: ledgerIdFor(req),
+        applicationId: req.params.id,
+        reason: req.body?.reason || '',
+        reversalDate: req.body?.reversalDate || null,
+        entityId: req.headers['x-entity-id'] || 'default',
+        requestId: req.requestId || '',
+        actor: auditActorFor(req),
+        traceId: auditTraceId(),
+      });
+      res.status(202).json({ ...result, requestId: req.requestId || null });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/receipts/:id/reverse', requireDomainRole(['ar_approver']), requireFinancialIdempotencyKey, (req, res) => {
+    try {
+      const result = getContext(req).service.reverseReceipt({
+        ledgerId: ledgerIdFor(req),
+        receiptId: req.params.id,
+        reason: req.body?.reason || '',
+        reversalDate: req.body?.reversalDate || null,
+        entityId: req.headers['x-entity-id'] || 'default',
+        requestId: req.requestId || '',
+        actor: auditActorFor(req),
+        traceId: auditTraceId(),
+      });
+      res.status(202).json({ ...result, requestId: req.requestId || null });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.get('/api/v1/reports/metrics', (req, res) => {
+    try {
+      res.json({
+        metrics: getContext(req).service.getReceivablesMetrics({
+          ledgerId: ledgerIdFor(req),
+          asOfDate: req.query.asOfDate || req.query.asOf || null,
+          periodDays: req.query.periodDays ? Number(req.query.periodDays) : 90,
+        }),
+      });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.get('/api/v1/dunning-schedules', (req, res) => {
+    try {
+      res.json({ schedules: getContext(req).service.listDunningSchedules(ledgerIdFor(req), { activeOnly: req.query.activeOnly === 'true' }) });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/dunning-schedules', requireDomainRole(['collections_specialist'], { legacyRoles: ['ar_specialist'] }), requireFinancialIdempotencyKey, (req, res) => {
+    try {
+      const schedule = getContext(req).service.createDunningSchedule({
+        ...(req.body || {}),
+        ledgerId: ledgerIdFor(req),
+        actor: auditActorFor(req).id,
+      });
+      res.status(201).json({ schedule });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/dunning/run', requireDomainRole(['collections_specialist'], { legacyRoles: ['ar_specialist'] }), (req, res) => {
+    try {
+      res.json(getContext(req).service.runDunningSchedules({
+        ledgerId: ledgerIdFor(req),
+        asOfDate: req.body?.asOfDate || null,
+        actor: auditActorFor(req).id,
+      }));
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.get('/api/v1/communications', (req, res) => {
+    try {
+      res.json({ communications: getContext(req).service.listCommunications(ledgerIdFor(req), {
+        customerId: req.query.customerId || null,
+        communicationType: req.query.communicationType || null,
+        status: req.query.status || null,
+      }) });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/communications/:id/delivery', requireDomainRole(['collections_specialist', 'ar_billing_clerk'], { legacyRoles: ['ar_specialist', 'bookkeeper'] }), (req, res) => {
+    try {
+      res.json(getContext(req).service.recordCommunicationDelivery({
+        ...(req.body || {}),
+        ledgerId: ledgerIdFor(req),
+        communicationId: req.params.id,
+        actor: auditActorFor(req).id,
+      }));
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.get('/api/v1/statements', (req, res) => {
+    try {
+      res.json({ statements: getContext(req).service.listCustomerStatements(ledgerIdFor(req), {
+        customerId: req.query.customerId || null,
+        status: req.query.status || null,
+      }) });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.get('/api/v1/statements/:id', (req, res) => {
+    try {
+      res.json({ statement: getContext(req).service.getCustomerStatement(ledgerIdFor(req), req.params.id) });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/customers/:id/statements', requireDomainRole(['ar_billing_clerk'], { legacyRoles: ['ar_specialist'] }), requireFinancialIdempotencyKey, (req, res) => {
+    try {
+      const result = getContext(req).service.generateCustomerStatement({
+        ...(req.body || {}),
+        ledgerId: ledgerIdFor(req),
+        customerId: req.params.id,
+        generatedBy: auditActorFor(req).id,
+        actor: auditActorFor(req).id,
+      });
+      res.status(result.idempotentReplay ? 200 : 201).json(result);
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.get('/api/v1/payment-plans', (req, res) => {
+    try {
+      res.json({ plans: getContext(req).service.listPaymentPlans(ledgerIdFor(req), {
+        customerId: req.query.customerId || null,
+        status: req.query.status || null,
+      }) });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/payment-plans/:id/installments/:installmentId/record', requireDomainRole(['collections_specialist'], { legacyRoles: ['ar_specialist'] }), requireFinancialIdempotencyKey, (req, res) => {
+    try {
+      res.json(getContext(req).service.recordPaymentPlanInstallment({
+        ...(req.body || {}),
+        ledgerId: ledgerIdFor(req),
+        planId: req.params.id,
+        installmentId: req.params.installmentId,
+        actor: auditActorFor(req).id,
+      }));
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/payment-plans/:id/adjust', requireDomainRole(['collections_specialist', 'ar_approver'], { legacyRoles: ['ar_specialist'] }), requireFinancialIdempotencyKey, (req, res) => {
+    try {
+      const result = getContext(req).service.adjustPaymentPlan({
+        ...(req.body || {}),
+        ledgerId: ledgerIdFor(req),
+        planId: req.params.id,
+        preparedBy: auditActorFor(req).id,
+      });
+      res.json(result);
+    } catch (err) { handleError(res, req, err); }
+  });
+
   router.get('/api/v1/collections/queue', (req, res) => {
     try {
       const { service } = getContext(req);
@@ -708,6 +920,18 @@ export function createReceivablesApp({
     try {
       const dispute = getContext(req).service.createDispute({ ...(req.body || {}), ledgerId: ledgerIdFor(req) });
       res.status(201).json({ dispute });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/disputes/:id/communications', requireDomainRole(['collections_specialist'], { legacyRoles: ['ar_specialist'] }), requireFinancialIdempotencyKey, (req, res) => {
+    try {
+      res.status(201).json(getContext(req).service.createDisputeCommunication({
+        ...(req.body || {}),
+        ledgerId: ledgerIdFor(req),
+        disputeId: req.params.id,
+        idempotencyKey: req.headers['idempotency-key'] || req.body?.idempotencyKey || '',
+        actor: auditActorFor(req).id,
+      }));
     } catch (err) { handleError(res, req, err); }
   });
 

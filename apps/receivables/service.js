@@ -910,6 +910,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     canAcknowledgeCreditLimitWarning = false,
     creditLimitExceptionPreparation = null,
     creditLimitExceptionExecution = null,
+    booksMetadata = null,
     traceId = '',
   } = {}) {
     const isCreditExceptionExecution =
@@ -953,11 +954,16 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     if (cleanLines.some((line) => !line.taxCode)) {
       throw new ReceivablesError('Every invoice line requires an explicit tax code.', 400, 'INVOICE_LINE_TAX_CODE_REQUIRED');
     }
-    if (typeof getTaxCodeVersion === 'function') {
+    const metadataTaxVersions = booksMetadata?.taxVersions && typeof booksMetadata.taxVersions === 'object'
+      ? booksMetadata.taxVersions
+      : null;
+    if (metadataTaxVersions || typeof getTaxCodeVersion === 'function') {
       for (const line of cleanLines) {
         let snapshot;
         try {
-          snapshot = getTaxCodeVersion(Number(ledgerId || 1), line.taxCode, issue);
+          snapshot = metadataTaxVersions
+            ? (metadataTaxVersions[line.taxCode] ?? metadataTaxVersions[line.taxCode.toUpperCase()] ?? null)
+            : getTaxCodeVersion(Number(ledgerId || 1), line.taxCode, issue);
         } catch (err) {
           throw new ReceivablesError('Books tax configuration could not be resolved for the invoice date.', 503, 'TAX_CONFIGURATION_UNAVAILABLE');
         }
@@ -987,7 +993,9 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     if (!/^[A-Z]{3}$/.test(cleanCurrency)) throw new ReceivablesError('currency must be a three-letter ISO code.', 400, 'INVALID_CURRENCY');
     let functionalCurrency;
     try {
-      functionalCurrency = String(getLedgerCurrency(Number(ledgerId || 1)) || '').trim().toUpperCase();
+      functionalCurrency = booksMetadata?.functionalCurrency
+        ? String(booksMetadata.functionalCurrency).trim().toUpperCase()
+        : String(getLedgerCurrency(Number(ledgerId || 1)) || '').trim().toUpperCase();
     } catch (err) {
       throw new ReceivablesError('The ledger functional currency could not be resolved.', 503, 'LEDGER_CURRENCY_UNAVAILABLE');
     }
@@ -1477,7 +1485,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
   }
 
   function executeApprovedCreditLimitException(ledgerId, requestId, actor, {
-    requestId: operationRequestId = '', traceId = '',
+    requestId: operationRequestId = '', traceId = '', booksMetadata = null,
   } = {}) {
     const ledger = positiveInteger(ledgerId, 'ledgerId', { min: 1, max: Number.MAX_SAFE_INTEGER });
     const id = positiveInteger(requestId, 'requestId', { min: 1, max: Number.MAX_SAFE_INTEGER });
@@ -1524,6 +1532,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
       lines: intent.lines,
       taxCents: intent.taxCents,
       currency: intent.currency,
+      booksMetadata,
       requestId: String(operationRequestId || request.requestId || '').slice(0, 120),
       actor: executor,
       traceId: String(traceId || request.traceId || '').slice(0, 128),
@@ -1991,7 +2000,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
   function createAdjustmentDocument({
     ledgerId = 1, invoiceId, documentType, documentNumber, issueDate = null,
     reason = '', lines = [], taxCents = 0, entityId = 'default', requestId = '',
-    actor = '', traceId = '', policy = null, assessment = null,
+    actor = '', traceId = '', policy = null, assessment = null, booksMetadata = null,
   } = {}) {
     const ledger = Number(ledgerId || 1);
     const type = String(documentType || '').toUpperCase();
@@ -2021,7 +2030,14 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         throw new ReceivablesError(`Adjustment line ${index + 1} requires a description, positive extended amount and tax code.`, 400, 'INVALID_ADJUSTMENT_LINE');
       }
       let snapshot;
-      try { snapshot = getTaxCodeVersion?.(ledger, taxCode, date); }
+      try {
+        const metadataVersions = booksMetadata?.taxVersions && typeof booksMetadata.taxVersions === 'object'
+          ? booksMetadata.taxVersions
+          : null;
+        snapshot = metadataVersions
+          ? (metadataVersions[taxCode] ?? metadataVersions[taxCode.toUpperCase()] ?? null)
+          : getTaxCodeVersion?.(ledger, taxCode, date);
+      }
       catch { throw new ReceivablesError('Books tax configuration could not be resolved for the adjustment date.', 503, 'TAX_CONFIGURATION_UNAVAILABLE'); }
       if (!snapshot || !snapshot.isActive || !['both', 'sales'].includes(String(snapshot.appliesTo || '').toLowerCase()) ||
           !Number.isSafeInteger(Number(snapshot.taxCodeId)) || !Number.isSafeInteger(Number(snapshot.versionId))) {
@@ -2149,14 +2165,14 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     }
   }
 
-  function createDebitMemo({ ledgerId = 1, invoiceId, debitMemoNumber, memoDate, reason, lines = [], taxCents = 0, entityId = 'default', requestId = '', actor = '', traceId = '' } = {}) {
+  function createDebitMemo({ ledgerId = 1, invoiceId, debitMemoNumber, memoDate, reason, lines = [], taxCents = 0, entityId = 'default', requestId = '', actor = '', traceId = '', booksMetadata = null } = {}) {
     return createAdjustmentDocument({
       ledgerId, invoiceId, documentType: 'DEBIT_MEMO', documentNumber: debitMemoNumber,
-      issueDate: memoDate, reason, lines, taxCents, entityId, requestId, actor, traceId,
+      issueDate: memoDate, reason, lines, taxCents, entityId, requestId, actor, traceId, booksMetadata,
     });
   }
 
-  function createLateFee({ ledgerId = 1, invoiceId, policyCode, assessmentDate = null, documentNumber, entityId = 'default', requestId = '', actor = '', traceId = '' } = {}) {
+  function createLateFee({ ledgerId = 1, invoiceId, policyCode, assessmentDate = null, documentNumber, entityId = 'default', requestId = '', actor = '', traceId = '', booksMetadata = null } = {}) {
     const ledger = Number(ledgerId || 1);
     const date = assessmentDate ? dateOnly(assessmentDate, 'assessmentDate') : utcNowIso().slice(0, 10);
     const source = db.prepare(`
@@ -2194,7 +2210,14 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     if (policy.maxFeeCents !== null) fee = Math.min(fee, Number(policy.maxFeeCents));
     if (!Number.isSafeInteger(fee) || fee <= 0) throw new ReceivablesError('Late-fee policy calculated a zero or invalid amount.', 409, 'LATE_FEE_AMOUNT_INVALID');
     let taxSnapshot;
-    try { taxSnapshot = getTaxCodeVersion?.(ledger, policy.taxCode, date); }
+    try {
+      const metadataVersions = booksMetadata?.taxVersions && typeof booksMetadata.taxVersions === 'object'
+        ? booksMetadata.taxVersions
+        : null;
+      taxSnapshot = metadataVersions
+        ? (metadataVersions[policy.taxCode] ?? metadataVersions[String(policy.taxCode).toUpperCase()] ?? null)
+        : getTaxCodeVersion?.(ledger, policy.taxCode, date);
+    }
     catch { throw new ReceivablesError('Books tax configuration could not be resolved for the late-fee date.', 503, 'TAX_CONFIGURATION_UNAVAILABLE'); }
     if (!taxSnapshot || !taxSnapshot.isActive || !['both', 'sales'].includes(String(taxSnapshot.appliesTo || '').toLowerCase())) {
       throw new ReceivablesError('The late-fee policy tax code is not valid on the assessment date.', 409, 'LATE_FEE_TAX_CODE_INVALID');
@@ -2209,7 +2232,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
       ledgerId, invoiceId, documentType: 'LATE_FEE', documentNumber: number,
       issueDate: date, reason: `Policy ${policy.policyCode} v${policy.version} late fee assessment`,
       lines: [{ description: `Late fee under policy ${policy.policyCode} v${policy.version}`, amountCents: fee, taxCode: policy.taxCode }],
-      taxCents: tax, entityId, requestId, actor, traceId, policy,
+      taxCents: tax, entityId, requestId, actor, traceId, policy, booksMetadata,
       assessment: { period, balanceCents: basis, overdueDays },
     });
   }
@@ -3204,6 +3227,829 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     };
   }
 
+  function realtimeArMovements(ledgerId, customerId = null, asOfDate = utcNowIso().slice(0, 10)) {
+    return db.prepare(`
+      WITH movements AS (
+        SELECT i.id AS invoiceId, i.customer_id AS customerId, 'INVOICE' AS movementType,
+               i.invoice_number AS reference, i.issue_date AS effectiveDate, i.total_cents AS amountCents
+        FROM ar_invoices i
+        WHERE i.ledger_id = ? AND i.invoice_type = 'INVOICE' AND i.posting_status = 'POSTED'
+          AND i.status NOT IN ('VOID', 'REJECTED', 'DRAFT')
+        UNION ALL
+        SELECT i.related_invoice_id, i.customer_id, i.invoice_type, i.invoice_number, i.issue_date, i.total_cents
+        FROM ar_invoices i
+        WHERE i.ledger_id = ? AND i.invoice_type IN ('DEBIT_MEMO', 'LATE_FEE') AND i.posting_status = 'POSTED'
+          AND i.status NOT IN ('VOID', 'REJECTED', 'DRAFT')
+        UNION ALL
+        SELECT i.related_invoice_id, i.customer_id, 'CREDIT_MEMO', i.invoice_number, i.issue_date, -i.total_cents
+        FROM ar_invoices i
+        WHERE i.ledger_id = ? AND i.invoice_type = 'CREDIT_MEMO' AND i.posting_status = 'POSTED'
+          AND i.status NOT IN ('VOID', 'REJECTED', 'DRAFT')
+        UNION ALL
+        SELECT a.invoice_id, i.customer_id, 'RECEIPT_APPLICATION', r.reference,
+               COALESCE(substr(a.posted_at, 1, 10), substr(a.created_at, 1, 10)), -a.applied_cents
+        FROM ar_receipt_applications a
+        JOIN ar_receipts r ON r.id = a.receipt_id
+        JOIN ar_invoices i ON i.id = a.invoice_id
+        WHERE r.ledger_id = ? AND a.posting_status = 'POSTED'
+        UNION ALL
+        SELECT rv.invoice_id, i.customer_id, 'APPLICATION_REVERSAL', r.reference,
+               COALESCE(substr(rv.posted_at, 1, 10), substr(rv.created_at, 1, 10)), rv.amount_cents
+        FROM ar_receipt_application_reversals rv
+        JOIN ar_receipts r ON r.id = rv.receipt_id
+        JOIN ar_invoices i ON i.id = rv.invoice_id
+        WHERE rv.ledger_id = ? AND rv.status = 'POSTED'
+        UNION ALL
+        SELECT w.invoice_id, i.customer_id, 'WRITE_OFF', '',
+               COALESCE(substr(w.posted_at, 1, 10), substr(w.created_at, 1, 10)), -w.amount_cents
+        FROM ar_write_offs w
+        JOIN ar_invoices i ON i.id = w.invoice_id
+        WHERE w.ledger_id = ? AND w.status = 'POSTED'
+      )
+      SELECT * FROM movements
+      WHERE (? IS NULL OR customerId = ?) AND effectiveDate <= ?
+      ORDER BY effectiveDate, invoiceId
+    `).all(
+      Number(ledgerId || 1), Number(ledgerId || 1), Number(ledgerId || 1),
+      Number(ledgerId || 1), Number(ledgerId || 1), Number(ledgerId || 1),
+      customerId === null || customerId === undefined ? null : Number(customerId),
+      customerId === null || customerId === undefined ? null : Number(customerId),
+      dateOnly(asOfDate, 'asOfDate')
+    );
+  }
+
+  function getCustomerBalanceAsOf(ledgerId, customerId, asOfDate) {
+    return realtimeArMovements(ledgerId, customerId, asOfDate)
+      .reduce((sum, row) => sum + Number(row.amountCents), 0);
+  }
+
+  function mapCommunication(row) {
+    if (!row) return null;
+    return {
+      id: Number(row.id),
+      ledgerId: Number(row.ledger_id),
+      customerId: Number(row.customer_id),
+      invoiceId: row.invoice_id ? Number(row.invoice_id) : null,
+      disputeId: row.dispute_id ? Number(row.dispute_id) : null,
+      statementId: row.statement_id ? Number(row.statement_id) : null,
+      paymentPlanId: row.payment_plan_id ? Number(row.payment_plan_id) : null,
+      dunningScheduleId: row.dunning_schedule_id ? Number(row.dunning_schedule_id) : null,
+      communicationType: row.communication_type,
+      channel: row.channel,
+      escalationLevel: Number(row.escalation_level || 0),
+      periodKey: row.period_key || '',
+      subject: row.subject || '',
+      bodySummary: row.body_summary || '',
+      status: row.status,
+      providerReference: row.provider_reference || '',
+      failureReason: row.failure_reason || '',
+      attemptedAt: row.attempted_at || null,
+      deliveredAt: row.delivered_at || null,
+      actorId: row.actor_id || '',
+      createdAt: row.created_at,
+    };
+  }
+
+  function createDunningSchedule({ ledgerId = 1, scheduleCode, escalationLevel, daysOverdue, channel, templateRef = '', active = true, actor = '' } = {}) {
+    const ledger = Number(ledgerId || 1);
+    const code = String(scheduleCode || '').trim().toUpperCase().slice(0, 60);
+    const level = Number(escalationLevel);
+    const days = Number(daysOverdue);
+    const cleanChannel = String(channel || '').trim().toUpperCase();
+    if (!code) throw new ReceivablesError('scheduleCode is required.', 400, 'DUNNING_SCHEDULE_CODE_REQUIRED');
+    if (!Number.isSafeInteger(level) || level < 1 || level > 10) throw new ReceivablesError('escalationLevel must be between 1 and 10.', 400, 'DUNNING_ESCALATION_INVALID');
+    if (!Number.isSafeInteger(days) || days < 0) throw new ReceivablesError('daysOverdue must be a non-negative integer.', 400, 'DUNNING_DAYS_INVALID');
+    if (!['EMAIL', 'LETTER', 'PHONE', 'OTHER'].includes(cleanChannel)) throw new ReceivablesError('channel is invalid.', 400, 'DUNNING_CHANNEL_INVALID');
+    return withTransaction(db, () => {
+      const existing = db.prepare('SELECT id FROM ar_dunning_schedules WHERE ledger_id = ? AND schedule_code = ?').get(ledger, code);
+      if (existing) throw new ReceivablesError('A dunning schedule with this code already exists.', 409, 'DUNNING_SCHEDULE_DUPLICATE');
+      const now = utcNowIso();
+      const info = db.prepare(`
+        INSERT INTO ar_dunning_schedules (
+          ledger_id, schedule_code, escalation_level, days_overdue, channel, template_ref, active, created_by, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(ledger, code, level, days, cleanChannel, String(templateRef || '').trim().slice(0, 120), active ? 1 : 0, String(actor || '').slice(0, 120), now, now);
+      return mapDunningSchedule(db.prepare('SELECT * FROM ar_dunning_schedules WHERE id = ?').get(Number(info.lastInsertRowid)));
+    });
+  }
+
+  function mapDunningSchedule(row) {
+    if (!row) return null;
+    return {
+      id: Number(row.id),
+      ledgerId: Number(row.ledger_id),
+      scheduleCode: row.schedule_code,
+      escalationLevel: Number(row.escalation_level),
+      daysOverdue: Number(row.days_overdue),
+      channel: row.channel,
+      templateRef: row.template_ref || '',
+      active: Boolean(row.active),
+      createdBy: row.created_by || '',
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  function listDunningSchedules(ledgerId = 1, { activeOnly = false } = {}) {
+    const rows = db.prepare(`
+      SELECT * FROM ar_dunning_schedules
+      WHERE ledger_id = ? AND (? = 0 OR active = 1)
+      ORDER BY days_overdue ASC, escalation_level ASC, id ASC
+    `).all(Number(ledgerId || 1), activeOnly ? 1 : 0);
+    return rows.map(mapDunningSchedule);
+  }
+
+  function runDunningSchedules({ ledgerId = 1, asOfDate = null, actor = '' } = {}) {
+    const ledger = Number(ledgerId || 1);
+    const asOf = asOfDate ? dateOnly(asOfDate, 'asOfDate') : utcNowIso().slice(0, 10);
+    const periodKey = asOf.slice(0, 7);
+    const schedules = listDunningSchedules(ledger, { activeOnly: true });
+    if (schedules.length === 0) return { ledgerId: ledger, asOfDate: asOf, generated: [], skipped: 0 };
+    const aging = getAging(ledger, { asOfDate: asOf });
+    const generated = [];
+    let skipped = 0;
+    return withTransaction(db, () => {
+      const insertCommunication = db.prepare(`
+        INSERT INTO ar_customer_communications (
+          ledger_id, customer_id, invoice_id, dunning_schedule_id, communication_type,
+          channel, escalation_level, period_key, subject, body_summary, idempotency_key, status, actor_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'QUEUED', ?)
+      `);
+      const insertActivity = db.prepare(`
+        INSERT INTO ar_collection_activities (
+          ledger_id, customer_id, invoice_id, activity_type, notes, next_action_date, actor_id
+        ) VALUES (?, ?, ?, 'DUNNING', ?, ?, ?)
+      `);
+      for (const invoice of aging.invoices) {
+        const eligible = schedules
+          .filter((schedule) => Number(schedule.daysOverdue) <= Number(invoice.daysPastDue))
+          .sort((a, b) => (b.daysOverdue - a.daysOverdue) || (b.escalationLevel - a.escalationLevel))[0];
+        if (!eligible) continue;
+        const idempotencyKey = `dunning:${ledger}:${eligible.id}:${invoice.id}:${periodKey}`;
+        const existing = db.prepare('SELECT * FROM ar_customer_communications WHERE idempotency_key = ?').get(idempotencyKey);
+        if (existing) { skipped += 1; continue; }
+        const subject = `Dunning level ${eligible.escalationLevel} for invoice ${invoice.invoiceNumber}`;
+        const body = `Invoice ${invoice.invoiceNumber} is ${invoice.daysPastDue} days overdue with ${invoice.balanceCents} cents outstanding.`;
+        const info = insertCommunication.run(
+          ledger, Number(invoice.customerId), Number(invoice.id), Number(eligible.id),
+          eligible.escalationLevel >= 3 ? 'DUNNING' : 'REMINDER', eligible.channel,
+          eligible.escalationLevel, periodKey, subject, body, idempotencyKey, String(actor || '').slice(0, 120)
+        );
+        const communicationId = Number(info.lastInsertRowid);
+        insertActivity.run(
+          ledger, Number(invoice.customerId), Number(invoice.id),
+          `${subject}: ${body}`, addDays(asOf, 7), String(actor || '').slice(0, 120)
+        );
+        generated.push(mapCommunication(db.prepare('SELECT * FROM ar_customer_communications WHERE id = ?').get(communicationId)));
+      }
+      return { ledgerId: ledger, asOfDate: asOf, generated, skipped };
+    });
+  }
+
+  function listCommunications(ledgerId = 1, { customerId = null, communicationType = null, status = null } = {}) {
+    const rows = db.prepare(`
+      SELECT * FROM ar_customer_communications
+      WHERE ledger_id = ?
+        AND (? IS NULL OR customer_id = ?)
+        AND (? IS NULL OR communication_type = ?)
+        AND (? IS NULL OR status = ?)
+      ORDER BY id DESC
+    `).all(
+      Number(ledgerId || 1),
+      customerId === null || customerId === undefined ? null : Number(customerId),
+      customerId === null || customerId === undefined ? null : Number(customerId),
+      communicationType || null, communicationType || null,
+      status || null, status || null
+    );
+    return rows.map(mapCommunication);
+  }
+
+  function recordCommunicationDelivery({
+    ledgerId = 1, communicationId, status = 'DELIVERED', providerReference = '',
+    failureReason = '', deliveredAt = null, actor = '',
+  } = {}) {
+    const ledger = Number(ledgerId || 1);
+    const cleanStatus = String(status || '').trim().toUpperCase();
+    if (!['SENT', 'DELIVERED', 'FAILED'].includes(cleanStatus)) {
+      throw new ReceivablesError('Communication delivery status must be SENT, DELIVERED or FAILED.', 400, 'COMMUNICATION_STATUS_INVALID');
+    }
+    return withTransaction(db, () => {
+      const communication = db.prepare('SELECT * FROM ar_customer_communications WHERE ledger_id = ? AND id = ?').get(ledger, Number(communicationId));
+      if (!communication) throw new ReceivablesError('Communication not found.', 404, 'COMMUNICATION_NOT_FOUND');
+      if (['DELIVERED', 'FAILED'].includes(communication.status) && communication.status === cleanStatus) {
+        return {
+          communication: mapCommunication(communication),
+          statement: communication.statement_id ? getCustomerStatement(ledger, communication.statement_id) : null,
+          idempotentReplay: true,
+        };
+      }
+      const now = utcNowIso();
+      const delivered = cleanStatus === 'DELIVERED';
+      const cleanReference = String(providerReference || '').trim().slice(0, 200);
+      const cleanFailure = cleanStatus === 'FAILED' ? String(failureReason || 'Delivery failed').trim().slice(0, 500) : '';
+      if (cleanStatus === 'FAILED' && !cleanFailure) throw new ReceivablesError('failureReason is required for failed delivery.', 400, 'COMMUNICATION_FAILURE_REASON_REQUIRED');
+      db.prepare(`
+        UPDATE ar_customer_communications
+        SET status = ?, provider_reference = CASE WHEN ? <> '' THEN ? ELSE provider_reference END,
+            failure_reason = ?, attempted_at = COALESCE(attempted_at, ?),
+            delivered_at = CASE WHEN ? THEN COALESCE(?, ?) ELSE delivered_at END
+        WHERE id = ? AND ledger_id = ?
+      `).run(
+        cleanStatus, cleanReference, cleanReference, cleanFailure, now,
+        delivered ? 1 : 0, deliveredAt ? dateOnly(deliveredAt, 'deliveredAt') : now, now,
+        Number(communicationId), ledger
+      );
+      if (communication.statement_id) {
+        db.prepare(`
+          UPDATE ar_customer_statements
+          SET status = ?, delivery_method = ?, delivery_reference = ?,
+              delivered_at = CASE WHEN ? THEN COALESCE(?, ?) ELSE delivered_at END,
+              delivery_error = ?
+          WHERE id = ? AND ledger_id = ?
+        `).run(
+          cleanStatus === 'DELIVERED' ? 'DELIVERED' : cleanStatus === 'FAILED' ? 'FAILED' : 'GENERATED',
+          communication.channel, cleanReference,
+          delivered ? 1 : 0, deliveredAt ? dateOnly(deliveredAt, 'deliveredAt') : now, now,
+          cleanFailure, Number(communication.statement_id), ledger
+        );
+      }
+      appendOperationalAudit({
+        ledgerId: ledger,
+        entityId: 'default',
+        actor: { type: 'human', id: String(actor || 'receivables.delivery'), label: String(actor || 'receivables.delivery') },
+        action: 'communication.delivery.recorded',
+        subjectType: 'communication',
+        subjectId: Number(communicationId),
+        customerId: Number(communication.customer_id),
+        after: { status: cleanStatus, providerReference: cleanReference, failureReason: cleanFailure },
+      });
+      return {
+        communication: mapCommunication(db.prepare('SELECT * FROM ar_customer_communications WHERE id = ?').get(Number(communicationId))),
+        statement: communication.statement_id ? getCustomerStatement(ledger, communication.statement_id) : null,
+        idempotentReplay: false,
+      };
+    });
+  }
+
+  function createDisputeCommunication({
+    ledgerId = 1, disputeId, channel = 'EMAIL', subject = '', bodySummary = '',
+    idempotencyKey = '', actor = '',
+  } = {}) {
+    const ledger = Number(ledgerId || 1);
+    const dispute = db.prepare('SELECT * FROM ar_disputes WHERE ledger_id = ? AND id = ?').get(ledger, Number(disputeId));
+    if (!dispute) throw new ReceivablesError('Dispute not found.', 404, 'DISPUTE_NOT_FOUND');
+    const cleanChannel = String(channel || '').trim().toUpperCase();
+    if (!['EMAIL', 'LETTER', 'PHONE', 'OTHER'].includes(cleanChannel)) throw new ReceivablesError('channel is invalid.', 400, 'COMMUNICATION_CHANNEL_INVALID');
+    const key = String(idempotencyKey || '').trim() || `dispute:${ledger}:${disputeId}:${utcNowIso()}`;
+    const existing = db.prepare('SELECT * FROM ar_customer_communications WHERE idempotency_key = ?').get(key);
+    if (existing) return { communication: mapCommunication(existing), idempotentReplay: true };
+    const info = db.prepare(`
+      INSERT INTO ar_customer_communications (
+        ledger_id, customer_id, invoice_id, dispute_id, communication_type, channel,
+        subject, body_summary, idempotency_key, status, actor_id
+      ) VALUES (?, ?, ?, ?, 'DISPUTE', ?, ?, ?, ?, 'QUEUED', ?)
+    `).run(
+      ledger, Number(dispute.customer_id), dispute.invoice_id ? Number(dispute.invoice_id) : null,
+      Number(dispute.id), cleanChannel, String(subject || '').slice(0, 200),
+      String(bodySummary || '').slice(0, 2000), key, String(actor || '').slice(0, 120)
+    );
+    return {
+      communication: mapCommunication(db.prepare('SELECT * FROM ar_customer_communications WHERE id = ?').get(Number(info.lastInsertRowid))),
+      idempotentReplay: false,
+    };
+  }
+
+  function mapStatement(row) {
+    if (!row) return null;
+    let aging = {};
+    let lineItems = [];
+    try { aging = JSON.parse(row.aging_json || '{}'); } catch { aging = {}; }
+    try { lineItems = JSON.parse(row.line_items_json || '[]'); } catch { lineItems = []; }
+    return {
+      id: Number(row.id),
+      ledgerId: Number(row.ledger_id),
+      customerId: Number(row.customer_id),
+      statementNumber: row.statement_number,
+      periodStart: row.period_start,
+      periodEnd: row.period_end,
+      openingBalanceCents: Number(row.opening_balance_cents),
+      invoicedCents: Number(row.invoiced_cents),
+      adjustmentsCents: Number(row.adjustments_cents),
+      receiptsCents: Number(row.receipts_cents),
+      closingBalanceCents: Number(row.closing_balance_cents),
+      aging,
+      lineItems,
+      status: row.status,
+      deliveryMethod: row.delivery_method || '',
+      deliveryReference: row.delivery_reference || '',
+      deliveredAt: row.delivered_at || null,
+      deliveryError: row.delivery_error || '',
+      generatedBy: row.generated_by || '',
+      createdAt: row.created_at,
+    };
+  }
+
+  function getCustomerStatement(ledgerId, statementId) {
+    const row = db.prepare('SELECT * FROM ar_customer_statements WHERE ledger_id = ? AND id = ?').get(Number(ledgerId || 1), Number(statementId));
+    if (!row) throw new ReceivablesError('Customer statement not found.', 404, 'CUSTOMER_STATEMENT_NOT_FOUND');
+    return mapStatement(row);
+  }
+
+  function listCustomerStatements(ledgerId = 1, { customerId = null, status = null } = {}) {
+    const rows = db.prepare(`
+      SELECT * FROM ar_customer_statements
+      WHERE ledger_id = ?
+        AND (? IS NULL OR customer_id = ?)
+        AND (? IS NULL OR status = ?)
+      ORDER BY period_end DESC, id DESC
+    `).all(
+      Number(ledgerId || 1),
+      customerId === null || customerId === undefined ? null : Number(customerId),
+      customerId === null || customerId === undefined ? null : Number(customerId),
+      status || null, status || null
+    );
+    return rows.map(mapStatement);
+  }
+
+  function generateCustomerStatement({
+    ledgerId = 1, customerId, periodStart, periodEnd, statementNumber = null,
+    generatedBy = '', channel = 'EMAIL', actor = '',
+  } = {}) {
+    const ledger = Number(ledgerId || 1);
+    const customer = getCustomer(ledger, customerId);
+    if (!customer) throw new ReceivablesError('Customer not found.', 404, 'CUSTOMER_NOT_FOUND');
+    const start = dateOnly(periodStart, 'periodStart');
+    const end = dateOnly(periodEnd, 'periodEnd');
+    if (end < start) throw new ReceivablesError('periodEnd cannot be earlier than periodStart.', 400, 'STATEMENT_PERIOD_INVALID');
+    const number = String(statementNumber || `ST-${customerId}-${start.replace(/-/g, '')}-${end.replace(/-/g, '')}`).trim().toUpperCase().slice(0, 80);
+    const existing = db.prepare('SELECT * FROM ar_customer_statements WHERE ledger_id = ? AND statement_number = ?').get(ledger, number);
+    if (existing) {
+      const communication = db.prepare('SELECT * FROM ar_customer_communications WHERE ledger_id = ? AND statement_id = ? ORDER BY id DESC LIMIT 1').get(ledger, Number(existing.id));
+      return { statement: mapStatement(existing), communication: mapCommunication(communication), idempotentReplay: true };
+    }
+    const movements = realtimeArMovements(ledger, Number(customerId), end);
+    let opening = 0;
+    const periodMovements = [];
+    for (const movement of movements) {
+      if (movement.effectiveDate < start) opening += Number(movement.amountCents);
+      else if (movement.effectiveDate <= end) periodMovements.push(movement);
+    }
+    const sumType = (types) => periodMovements
+      .filter((movement) => types.includes(movement.movementType))
+      .reduce((sum, movement) => sum + Number(movement.amountCents), 0);
+    const invoicedCents = sumType(['INVOICE']);
+    const adjustmentsCents = sumType(['DEBIT_MEMO', 'LATE_FEE', 'CREDIT_MEMO']);
+    const receiptsCents = -sumType(['RECEIPT_APPLICATION', 'APPLICATION_REVERSAL']);
+    const closing = opening + periodMovements.reduce((sum, movement) => sum + Number(movement.amountCents), 0);
+    const aging = getAging(ledger, { asOfDate: end });
+    const customerAging = aging.customers.find((item) => Number(item.customerId) === Number(customerId)) || {
+      currentCents: 0, days1to30Cents: 0, days31to60Cents: 0, days61to90Cents: 0, days90PlusCents: 0, totalCents: 0,
+    };
+    return withTransaction(db, () => {
+      const info = db.prepare(`
+        INSERT INTO ar_customer_statements (
+          ledger_id, customer_id, statement_number, period_start, period_end,
+          opening_balance_cents, invoiced_cents, adjustments_cents, receipts_cents,
+          closing_balance_cents, aging_json, line_items_json, status, generated_by, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'GENERATED', ?, ?)
+      `).run(
+        ledger, Number(customerId), number, start, end, opening, invoicedCents,
+        adjustmentsCents, receiptsCents, closing, JSON.stringify(customerAging),
+        JSON.stringify(periodMovements), String(generatedBy || actor || '').slice(0, 120), utcNowIso()
+      );
+      const statementId = Number(info.lastInsertRowid);
+      const commInfo = db.prepare(`
+        INSERT INTO ar_customer_communications (
+          ledger_id, customer_id, statement_id, communication_type, channel,
+          period_key, subject, body_summary, idempotency_key, status, actor_id
+        ) VALUES (?, ?, ?, 'STATEMENT', ?, ?, ?, ?, ?, 'QUEUED', ?)
+      `).run(
+        ledger, Number(customerId), statementId, String(channel || 'EMAIL').toUpperCase(),
+        `${start}:${end}`, `Customer statement ${number}`, `Closing balance ${closing} cents`,
+        `statement:${ledger}:${statementId}:v1`, String(actor || generatedBy || '').slice(0, 120)
+      );
+      return {
+        statement: mapStatement(db.prepare('SELECT * FROM ar_customer_statements WHERE id = ?').get(statementId)),
+        communication: mapCommunication(db.prepare('SELECT * FROM ar_customer_communications WHERE id = ?').get(Number(commInfo.lastInsertRowid))),
+        idempotentReplay: false,
+      };
+    });
+  }
+
+  function mapPaymentPlan(row) {
+    if (!row) return null;
+    const installments = db.prepare(`
+      SELECT id, due_date AS dueDate, amount_cents AS amountCents, status,
+             paid_at AS paidAt, receipt_id AS receiptId, paid_cents AS paidCents,
+             adjustment_reason AS adjustmentReason, adjusted_at AS adjustedAt
+      FROM ar_payment_plan_installments WHERE payment_plan_id = ? ORDER BY due_date ASC, id ASC
+    `).all(Number(row.id)).map((item) => ({
+      id: Number(item.id),
+      dueDate: item.dueDate,
+      amountCents: Number(item.amountCents),
+      status: item.status,
+      paidAt: item.paidAt || null,
+      receiptId: item.receiptId ? Number(item.receiptId) : null,
+      paidCents: item.paidCents === null ? null : Number(item.paidCents),
+      adjustmentReason: item.adjustmentReason || '',
+      adjustedAt: item.adjustedAt || null,
+    }));
+    return {
+      id: Number(row.id),
+      ledgerId: Number(row.ledger_id),
+      customerId: Number(row.customer_id),
+      status: row.status,
+      totalCents: Number(row.total_cents),
+      preparedBy: row.prepared_by || '',
+      approvedBy: row.approved_by || '',
+      defaultedAt: row.defaulted_at || null,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at || row.created_at,
+      installments,
+    };
+  }
+
+  function listPaymentPlans(ledgerId = 1, { customerId = null, status = null } = {}) {
+    const rows = db.prepare(`
+      SELECT * FROM ar_payment_plans
+      WHERE ledger_id = ?
+        AND (? IS NULL OR customer_id = ?)
+        AND (? IS NULL OR status = ?)
+      ORDER BY id DESC
+    `).all(
+      Number(ledgerId || 1),
+      customerId === null || customerId === undefined ? null : Number(customerId),
+      customerId === null || customerId === undefined ? null : Number(customerId),
+      status || null, status || null
+    );
+    return rows.map(mapPaymentPlan);
+  }
+
+  function getPaymentPlan(ledgerId, planId) {
+    const row = db.prepare('SELECT * FROM ar_payment_plans WHERE ledger_id = ? AND id = ?').get(Number(ledgerId || 1), Number(planId));
+    if (!row) throw new ReceivablesError('Payment plan not found.', 404, 'PAYMENT_PLAN_NOT_FOUND');
+    return mapPaymentPlan(row);
+  }
+
+  function recordPaymentPlanInstallment({
+    ledgerId = 1, planId, installmentId, status = 'PAID', paidCents = null,
+    receiptId = null, paymentDate = null, note = '', actor = '',
+  } = {}) {
+    const ledger = Number(ledgerId || 1);
+    const cleanStatus = String(status || '').trim().toUpperCase();
+    if (!['PAID', 'MISSED'].includes(cleanStatus)) {
+      throw new ReceivablesError('Installment status must be PAID or MISSED.', 400, 'PAYMENT_PLAN_INSTALLMENT_STATUS_INVALID');
+    }
+    const effectiveDate = paymentDate ? dateOnly(paymentDate, 'paymentDate') : utcNowIso().slice(0, 10);
+    return withTransaction(db, () => {
+      const plan = db.prepare('SELECT * FROM ar_payment_plans WHERE ledger_id = ? AND id = ?').get(ledger, Number(planId));
+      if (!plan) throw new ReceivablesError('Payment plan not found.', 404, 'PAYMENT_PLAN_NOT_FOUND');
+      if (!['ACTIVE', 'DEFAULTED'].includes(plan.status)) {
+        throw new ReceivablesError('Only active or defaulted payment plans can record installments.', 409, 'PAYMENT_PLAN_NOT_ACTIVE');
+      }
+      const installment = db.prepare(`
+        SELECT * FROM ar_payment_plan_installments WHERE payment_plan_id = ? AND id = ?
+      `).get(Number(planId), Number(installmentId));
+      if (!installment) throw new ReceivablesError('Payment-plan installment not found.', 404, 'PAYMENT_PLAN_INSTALLMENT_NOT_FOUND');
+      if (installment.status === 'PAID') {
+        if (cleanStatus === 'PAID') return { plan: getPaymentPlan(ledger, planId), idempotentReplay: true };
+        throw new ReceivablesError('A paid installment cannot be marked missed.', 409, 'PAYMENT_PLAN_INSTALLMENT_ALREADY_PAID');
+      }
+      if (cleanStatus === 'PAID') {
+        if (effectiveDate < installment.due_date) {
+          throw new ReceivablesError('Payment date cannot be earlier than the installment due date.', 400, 'INVALID_PAYMENT_DATE');
+        }
+        const paid = paidCents === null || paidCents === undefined
+          ? Number(installment.amount_cents)
+          : nonNegativeCents(paidCents, 'paidCents');
+        if (paid <= 0) throw new ReceivablesError('paidCents must be positive.', 400, 'INVALID_PAYMENT_AMOUNT');
+        let cleanReceiptId = null;
+        if (receiptId !== null && receiptId !== undefined) {
+          const receipt = db.prepare('SELECT id, customer_id AS customerId FROM ar_receipts WHERE ledger_id = ? AND id = ?').get(ledger, Number(receiptId));
+          if (!receipt) throw new ReceivablesError('Receipt not found.', 404, 'RECEIPT_NOT_FOUND');
+          if (Number(receipt.customerId) !== Number(plan.customer_id)) throw new ReceivablesError('Receipt customer does not match the payment plan.', 409, 'CUSTOMER_MISMATCH');
+          cleanReceiptId = Number(receipt.id);
+        }
+        db.prepare(`
+          UPDATE ar_payment_plan_installments
+          SET status = 'PAID', paid_at = ?, receipt_id = ?, paid_cents = ?, adjustment_reason = CASE WHEN ? <> '' THEN ? ELSE adjustment_reason END, adjusted_at = ?
+          WHERE id = ?
+        `).run(effectiveDate, cleanReceiptId, paid, String(note || ''), String(note || ''), utcNowIso(), Number(installmentId));
+        const remaining = db.prepare("SELECT COUNT(*) AS c FROM ar_payment_plan_installments WHERE payment_plan_id = ? AND status <> 'PAID'").get(Number(planId)).c;
+        if (Number(remaining) === 0) {
+          db.prepare("UPDATE ar_payment_plans SET status = 'COMPLETED', updated_at = ? WHERE id = ?").run(utcNowIso(), Number(planId));
+        } else {
+          db.prepare('UPDATE ar_payment_plans SET updated_at = ? WHERE id = ?').run(utcNowIso(), Number(planId));
+        }
+      } else {
+        if (effectiveDate < installment.due_date) {
+          throw new ReceivablesError('An installment cannot be marked missed before its due date.', 400, 'PAYMENT_PLAN_NOT_OVERDUE');
+        }
+        db.prepare(`
+          UPDATE ar_payment_plan_installments
+          SET status = 'MISSED', adjustment_reason = ?, adjusted_at = ?
+          WHERE id = ?
+        `).run(String(note || 'Missed payment').slice(0, 500), utcNowIso(), Number(installmentId));
+        db.prepare(`
+          UPDATE ar_payment_plans SET status = 'DEFAULTED', defaulted_at = COALESCE(defaulted_at, ?), updated_at = ?
+          WHERE id = ?
+        `).run(effectiveDate, utcNowIso(), Number(planId));
+        db.prepare(`
+          INSERT INTO ar_collection_activities (
+            ledger_id, customer_id, activity_type, notes, next_action_date, actor_id
+          ) VALUES (?, ?, 'NOTE', ?, ?, ?)
+        `).run(
+          ledger, Number(plan.customer_id),
+          `Missed payment-plan installment #${installmentId}: ${String(note || '').slice(0, 1000)}`,
+          addDays(effectiveDate, 3), String(actor || '').slice(0, 120)
+        );
+      }
+      return { plan: getPaymentPlan(ledger, planId), idempotentReplay: false };
+    });
+  }
+
+  function adjustPaymentPlan({
+    ledgerId = 1, planId, installments = [], reason = '', preparedBy = '', approvedBy = '',
+  } = {}) {
+    const ledger = Number(ledgerId || 1);
+    const cleanReason = String(reason || '').trim().slice(0, 500);
+    const prepared = String(preparedBy || '').trim();
+    const approved = String(approvedBy || '').trim();
+    if (!cleanReason || !prepared || !approved) {
+      throw new ReceivablesError('reason, preparedBy and approvedBy are required to adjust a payment plan.', 400, 'PAYMENT_PLAN_ADJUSTMENT_REQUIRED');
+    }
+    if (prepared.toLowerCase() === approved.toLowerCase()) {
+      throw new ReceivablesError('Payment-plan adjustment requires an independent approver.', 403, 'SOD_SELF_APPROVAL_FORBIDDEN');
+    }
+    if (!Array.isArray(installments) || installments.length === 0 || installments.length > 60) {
+      throw new ReceivablesError('Adjusted payment plan requires 1 to 60 installments.', 400, 'INVALID_PAYMENT_PLAN');
+    }
+    return withTransaction(db, () => {
+      const plan = db.prepare('SELECT * FROM ar_payment_plans WHERE ledger_id = ? AND id = ?').get(ledger, Number(planId));
+      if (!plan) throw new ReceivablesError('Payment plan not found.', 404, 'PAYMENT_PLAN_NOT_FOUND');
+      if (!['ACTIVE', 'DEFAULTED'].includes(plan.status)) {
+        throw new ReceivablesError('Only active or defaulted plans can be adjusted.', 409, 'PAYMENT_PLAN_NOT_ADJUSTABLE');
+      }
+      const prior = db.prepare("SELECT * FROM ar_payment_plan_installments WHERE payment_plan_id = ? AND status IN ('DUE', 'MISSED') ORDER BY due_date, id").all(Number(planId));
+      if (prior.length === 0) throw new ReceivablesError('Payment plan has no unpaid installments to adjust.', 409, 'PAYMENT_PLAN_NOTHING_TO_ADJUST');
+      const outstanding = prior.reduce((sum, item) => sum + Number(item.amount_cents), 0);
+      const rows = installments.map((item) => ({
+        dueDate: dateOnly(item.dueDate, 'installment.dueDate'),
+        amountCents: nonNegativeCents(item.amountCents, 'installment.amountCents'),
+      }));
+      if (rows.some((item, index) => item.amountCents <= 0 || (index > 0 && item.dueDate < rows[index - 1].dueDate)) ||
+          rows.reduce((sum, item) => sum + item.amountCents, 0) !== outstanding) {
+        throw new ReceivablesError('Adjusted installments must be positive and sum to the outstanding unpaid amount.', 400, 'PAYMENT_PLAN_TOTAL_MISMATCH');
+      }
+      const now = utcNowIso();
+      db.prepare('DELETE FROM ar_payment_plan_installments WHERE payment_plan_id = ? AND status IN (\'DUE\', \'MISSED\')').run(Number(planId));
+      const insert = db.prepare('INSERT INTO ar_payment_plan_installments (payment_plan_id, due_date, amount_cents) VALUES (?, ?, ?)');
+      for (const row of rows) insert.run(Number(planId), row.dueDate, row.amountCents);
+      db.prepare(`
+        INSERT INTO ar_payment_plan_adjustments (
+          ledger_id, payment_plan_id, reason, prepared_by, approved_by,
+          prior_installments_json, new_installments_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(ledger, Number(planId), cleanReason, prepared.slice(0, 120), approved.slice(0, 120), JSON.stringify(prior), JSON.stringify(rows), now);
+      db.prepare("UPDATE ar_payment_plans SET status = 'ACTIVE', defaulted_at = NULL, updated_at = ? WHERE id = ?").run(now, Number(planId));
+      db.prepare(`
+        INSERT INTO ar_collection_activities (
+          ledger_id, customer_id, activity_type, notes, next_action_date, actor_id
+        ) VALUES (?, ?, 'NOTE', ?, ?, ?)
+      `).run(ledger, Number(plan.customer_id), `Payment plan adjusted: ${cleanReason}`, addDays(rows[0].dueDate, 3), prepared.slice(0, 120));
+      return { plan: getPaymentPlan(ledger, planId), adjustment: { reason: cleanReason, preparedBy: prepared, approvedBy: approved, priorInstallments: prior, newInstallments: rows }, idempotentReplay: false };
+    });
+  }
+
+  function getReceivablesMetrics({ ledgerId = 1, asOfDate = null, periodDays = 90 } = {}) {
+    const ledger = Number(ledgerId || 1);
+    const asOf = asOfDate ? dateOnly(asOfDate, 'asOfDate') : utcNowIso().slice(0, 10);
+    const days = Number(periodDays);
+    if (!Number.isSafeInteger(days) || days < 1 || days > 366) throw new ReceivablesError('periodDays must be an integer between 1 and 366.', 400, 'INVALID_REPORT_PERIOD');
+    const periodStart = addDays(asOf, -(days - 1));
+    const aging = getAging(ledger, { asOfDate: asOf });
+    const customerRows = db.prepare('SELECT id FROM ar_customers WHERE ledger_id = ?').all(ledger);
+    const beginningAr = customerRows.reduce((sum, row) => sum + getCustomerBalanceAsOf(ledger, row.id, addDays(periodStart, -1)), 0);
+    const creditSales = Number(db.prepare(`
+      SELECT COALESCE(SUM(total_cents), 0) AS total FROM ar_invoices
+      WHERE ledger_id = ? AND invoice_type = 'INVOICE' AND posting_status = 'POSTED'
+        AND issue_date BETWEEN ? AND ? AND status NOT IN ('VOID', 'REJECTED', 'DRAFT')
+    `).get(ledger, periodStart, asOf).total);
+    const endingAr = Number(aging.totals.totalCents);
+    const dsoDays = creditSales > 0 ? Math.round((endingAr * days) / creditSales) : 0;
+    const bestPossibleDsoDays = creditSales > 0 ? Math.round((Number(aging.totals.currentCents) * days) / creditSales) : 0;
+    const bqiBps = endingAr > 0 ? Math.round((Number(aging.totals.currentCents) * 10000) / endingAr) : 10000;
+    const denominator = beginningAr + creditSales;
+    const ceiBps = denominator > 0
+      ? Math.max(0, Math.min(10000, Math.round(((denominator - endingAr) * 10000) / denominator)))
+      : 10000;
+    const collected = Number(db.prepare(`
+      SELECT COALESCE(SUM(applied_cents), 0) AS total
+      FROM ar_receipt_applications
+      WHERE posting_status = 'POSTED'
+        AND COALESCE(substr(posted_at, 1, 10), substr(created_at, 1, 10)) BETWEEN ? AND ?
+        AND receipt_id IN (SELECT id FROM ar_receipts WHERE ledger_id = ?)
+    `).get(periodStart, asOf, ledger).total);
+    const activities = db.prepare(`
+      SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN activity_type = 'PROMISE' THEN 1 ELSE 0 END), 0) AS promises,
+             COALESCE(SUM(CASE WHEN activity_type = 'PROMISE' THEN COALESCE(promise_amount_cents, 0) ELSE 0 END), 0) AS promiseTotal
+      FROM ar_collection_activities
+      WHERE ledger_id = ? AND substr(created_at, 1, 10) BETWEEN ? AND ?
+    `).get(ledger, periodStart, asOf);
+    const dunning = db.prepare(`
+      SELECT COUNT(*) AS total FROM ar_customer_communications
+      WHERE ledger_id = ? AND communication_type IN ('DUNNING', 'REMINDER')
+        AND substr(created_at, 1, 10) BETWEEN ? AND ?
+    `).get(ledger, periodStart, asOf);
+    const plans = db.prepare(`
+      SELECT COALESCE(SUM(CASE WHEN status = 'ACTIVE' THEN 1 ELSE 0 END), 0) AS active,
+             COALESCE(SUM(CASE WHEN status = 'DEFAULTED' THEN 1 ELSE 0 END), 0) AS defaulted
+      FROM ar_payment_plans WHERE ledger_id = ?
+    `).get(ledger);
+    const collectionRateBps = denominator > 0
+      ? Math.max(0, Math.min(10000, Math.round((collected * 10000) / denominator)))
+      : 0;
+    return {
+      ledgerId: ledger,
+      asOfDate: asOf,
+      periodDays: days,
+      periodStart,
+      aging: {
+        asOfDate: asOf,
+        totals: aging.totals,
+        customers: aging.customers,
+      },
+      beginningArCents: beginningAr,
+      creditSalesCents: creditSales,
+      endingArCents: endingAr,
+      dsoDays,
+      bestPossibleDsoDays,
+      bqiBps,
+      ceiBps,
+      collectionPerformance: {
+        collectedCents: collected,
+        collectionRateBps,
+        collectionActivities: Number(activities.total || 0),
+        promiseCount: Number(activities.promises || 0),
+        promiseTotalCents: Number(activities.promiseTotal || 0),
+        dunningCommunications: Number(dunning.total || 0),
+        activePaymentPlans: Number(plans.active || 0),
+        defaultedPaymentPlans: Number(plans.defaulted || 0),
+      },
+    };
+  }
+
+  function reverseReceiptApplication({
+    ledgerId = 1, applicationId, reason = '', reversalDate = null,
+    entityId = 'default', requestId = '', actor = { type: 'system', id: 'receivables.internal' }, traceId = '',
+  } = {}) {
+    const ledger = Number(ledgerId || 1);
+    const cleanReason = String(reason || '').trim();
+    if (cleanReason.length < 5) throw new ReceivablesError('A reason of at least 5 characters is required to reverse a receipt application.', 400, 'REVERSAL_REASON_REQUIRED');
+    const date = reversalDate ? dateOnly(reversalDate, 'reversalDate') : utcNowIso().slice(0, 10);
+    return withTransaction(db, () => {
+      const application = db.prepare(`
+        SELECT a.id, a.receipt_id AS receiptId, a.invoice_id AS invoiceId,
+               a.applied_cents AS appliedCents, a.posting_status AS postingStatus,
+               a.reversed_at AS reversedAt, r.ledger_id AS ledgerId,
+               r.status AS receiptStatus, r.posting_status AS receiptPostingStatus,
+               r.receipt_date AS receiptDate, r.reference AS receiptReference,
+               r.customer_id AS receiptCustomerId, i.customer_id AS invoiceCustomerId,
+               i.invoice_number AS invoiceNumber
+        FROM ar_receipt_applications a
+        JOIN ar_receipts r ON r.id = a.receipt_id
+        JOIN ar_invoices i ON i.id = a.invoice_id
+        WHERE a.id = ? AND r.ledger_id = ?
+      `).get(Number(applicationId), ledger);
+      if (!application) throw new ReceivablesError('Receipt application not found.', 404, 'RECEIPT_APPLICATION_NOT_FOUND');
+      if (application.postingStatus !== 'POSTED' || !['APPLIED', 'PARTIAL'].includes(application.receiptStatus) || application.receiptPostingStatus !== 'POSTED') {
+        throw new ReceivablesError('Only a posted active receipt application can be reversed.', 409, 'RECEIPT_APPLICATION_NOT_REVERSIBLE');
+      }
+      if (application.reversedAt) throw new ReceivablesError('Receipt application is already reversed.', 409, 'RECEIPT_APPLICATION_ALREADY_REVERSED');
+      if (date < application.receiptDate) throw new ReceivablesError('Reversal date cannot be earlier than the receipt date.', 400, 'INVALID_REVERSAL_DATE');
+      const existing = db.prepare('SELECT * FROM ar_receipt_application_reversals WHERE application_id = ?').get(Number(applicationId));
+      if (existing) throw new ReceivablesError('Receipt application reversal already exists.', 409, 'RECEIPT_APPLICATION_REVERSAL_EXISTS');
+      const info = db.prepare(`
+        INSERT INTO ar_receipt_application_reversals (
+          ledger_id, application_id, receipt_id, invoice_id, amount_cents, reason, status, created_by
+        ) VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?)
+      `).run(ledger, Number(applicationId), Number(application.receiptId), Number(application.invoiceId), Number(application.appliedCents), cleanReason.slice(0, 500), normalizeAuditActor(actor).id);
+      const reversalId = Number(info.lastInsertRowid);
+      const payload = {
+        amountCents: Number(application.appliedCents), receiptId: Number(application.receiptId),
+        invoiceId: Number(application.invoiceId), applicationId: Number(applicationId),
+        reversalId, customerId: Number(application.invoiceCustomerId),
+      };
+      db.prepare(`
+        INSERT INTO ar_events_outbox (
+          idempotency_key, request_id, event_type, aggregate_id, entity_id, ledger_id,
+          effective_date, external_ref, description, payload_json
+        ) VALUES (?, ?, 'AR_CASH_APPLICATION_REVERSED', ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        `ar-cash-application-reversed:${ledger}:${applicationId}:v1`, String(requestId || '').slice(0, 120),
+        Number(applicationId), String(entityId || 'default').slice(0, 80), ledger, date,
+        application.invoiceNumber, `Reverse receipt application #${applicationId} on ${application.invoiceNumber}`,
+        JSON.stringify(payload)
+      );
+      const outboxId = Number(db.prepare('SELECT last_insert_rowid() AS id').get().id);
+      db.prepare('UPDATE ar_receipt_application_reversals SET outbox_id = ? WHERE id = ?').run(outboxId, reversalId);
+      const auditId = appendOperationalAudit({
+        ledgerId: ledger, entityId, actor, action: 'receipt.application.reversal_requested',
+        subjectType: 'receipt_application', subjectId: Number(applicationId),
+        customerId: Number(application.invoiceCustomerId), outboxId, requestId, traceId,
+        before: { appliedCents: Number(application.appliedCents), reversedAt: null },
+        after: { reversalId, status: 'PENDING', reason: cleanReason.slice(0, 500), effectiveDate: date },
+      });
+      attachOutboxProvenance(db, 'ar_events_outbox', outboxId, normalizeAuditActor(actor), {
+        sourceActionRef: 'receivables.receipt.application.reverse',
+        sourceRecordRef: `ar_receipt_application_reversals:${reversalId}`,
+        sourceAuditRef: auditId ? `ar_operational_audit:${auditId}` : '',
+        sourceEventRef: `ar_events_outbox:${outboxId}`,
+      });
+      return {
+        reversal: db.prepare('SELECT * FROM ar_receipt_application_reversals WHERE id = ?').get(reversalId),
+        outboxStatus: 'pending',
+      };
+    });
+  }
+
+  function reverseReceipt({
+    ledgerId = 1, receiptId, reason = '', reversalDate = null,
+    entityId = 'default', requestId = '', actor = { type: 'system', id: 'receivables.internal' }, traceId = '',
+  } = {}) {
+    const ledger = Number(ledgerId || 1);
+    const cleanReason = String(reason || '').trim();
+    if (cleanReason.length < 5) throw new ReceivablesError('A reason of at least 5 characters is required to reverse a receipt.', 400, 'REVERSAL_REASON_REQUIRED');
+    const date = reversalDate ? dateOnly(reversalDate, 'reversalDate') : utcNowIso().slice(0, 10);
+    return withTransaction(db, () => {
+      const receipt = db.prepare('SELECT * FROM ar_receipts WHERE ledger_id = ? AND id = ?').get(ledger, Number(receiptId));
+      if (!receipt) throw new ReceivablesError('Receipt not found.', 404, 'RECEIPT_NOT_FOUND');
+      if (receipt.posting_status !== 'POSTED') throw new ReceivablesError('Only a posted receipt can be reversed.', 409, 'RECEIPT_NOT_POSTED');
+      if (receipt.status === 'REVERSED') throw new ReceivablesError('Receipt is already reversed.', 409, 'RECEIPT_ALREADY_REVERSED');
+      if (date < receipt.receipt_date) throw new ReceivablesError('Reversal date cannot be earlier than the receipt date.', 400, 'INVALID_REVERSAL_DATE');
+      const activeApplications = db.prepare(`
+        SELECT COUNT(*) AS c FROM ar_receipt_applications
+        WHERE receipt_id = ? AND reversed_at IS NULL
+      `).get(Number(receiptId)).c;
+      if (Number(activeApplications) > 0) {
+        throw new ReceivablesError('Reverse every active receipt application before reversing the receipt.', 409, 'RECEIPT_HAS_ACTIVE_APPLICATIONS');
+      }
+      const pendingReversals = db.prepare(`
+        SELECT COUNT(*) AS c FROM ar_receipt_application_reversals
+        WHERE receipt_id = ? AND status = 'PENDING'
+      `).get(Number(receiptId)).c;
+      if (Number(pendingReversals) > 0) {
+        throw new ReceivablesError('Wait for pending application reversals to post before reversing the receipt.', 409, 'RECEIPT_APPLICATION_REVERSAL_PENDING');
+      }
+      if (Number(receipt.unapplied_cents) !== Number(receipt.total_cents)) {
+        throw new ReceivablesError('Receipt must be fully unapplied before it can be reversed.', 409, 'RECEIPT_NOT_FULLY_UNAPPLIED');
+      }
+      const existing = db.prepare('SELECT * FROM ar_receipt_reversals WHERE receipt_id = ?').get(Number(receiptId));
+      if (existing) throw new ReceivablesError('Receipt reversal already exists.', 409, 'RECEIPT_REVERSAL_EXISTS');
+      const info = db.prepare(`
+        INSERT INTO ar_receipt_reversals (
+          ledger_id, receipt_id, amount_cents, reason, status, created_by
+        ) VALUES (?, ?, ?, ?, 'PENDING', ?)
+      `).run(ledger, Number(receiptId), Number(receipt.total_cents), cleanReason.slice(0, 500), normalizeAuditActor(actor).id);
+      const reversalId = Number(info.lastInsertRowid);
+      const payload = {
+        amountCents: Number(receipt.total_cents), receiptId: Number(receiptId),
+        reversalId, customerId: receipt.customer_id ? Number(receipt.customer_id) : null,
+      };
+      db.prepare(`
+        INSERT INTO ar_events_outbox (
+          idempotency_key, request_id, event_type, aggregate_id, entity_id, ledger_id,
+          effective_date, external_ref, description, payload_json
+        ) VALUES (?, ?, 'AR_CASH_RECEIPT_REVERSED', ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        `ar-cash-receipt-reversed:${ledger}:${receiptId}:v1`, String(requestId || '').slice(0, 120),
+        Number(receiptId), String(entityId || 'default').slice(0, 80), ledger, date,
+        receipt.reference || '', `Reverse customer receipt ${receipt.reference || receiptId}`,
+        JSON.stringify(payload)
+      );
+      const outboxId = Number(db.prepare('SELECT last_insert_rowid() AS id').get().id);
+      db.prepare('UPDATE ar_receipt_reversals SET outbox_id = ? WHERE id = ?').run(outboxId, reversalId);
+      const auditId = appendOperationalAudit({
+        ledgerId: ledger, entityId, actor, action: 'receipt.reversal_requested',
+        subjectType: 'receipt', subjectId: Number(receiptId),
+        customerId: receipt.customer_id ? Number(receipt.customer_id) : null,
+        outboxId, requestId, traceId,
+        before: { totalCents: Number(receipt.total_cents), status: receipt.status },
+        after: { reversalId, status: 'PENDING', reason: cleanReason.slice(0, 500), effectiveDate: date },
+      });
+      attachOutboxProvenance(db, 'ar_events_outbox', outboxId, normalizeAuditActor(actor), {
+        sourceActionRef: 'receivables.receipt.reverse',
+        sourceRecordRef: `ar_receipt_reversals:${reversalId}`,
+        sourceAuditRef: auditId ? `ar_operational_audit:${auditId}` : '',
+        sourceEventRef: `ar_events_outbox:${outboxId}`,
+      });
+      return {
+        reversal: db.prepare('SELECT * FROM ar_receipt_reversals WHERE id = ?').get(reversalId),
+        outboxStatus: 'pending',
+      };
+    });
+  }
+
   async function dispatchReceivablesOutbox({
     erpBooksBaseUrl, authHeaders = {}, moduleGuid = null, ledgerId = null,
     fetchImpl = globalThis.fetch, limit = 25, requestTracing = null, traceContext = null,
@@ -3238,6 +4084,16 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
             UPDATE ar_receipt_applications SET posting_status = 'FAILED'
             WHERE id = ? AND posting_status = 'PENDING' AND reversed_at IS NULL
           `).run(sourceId);
+        } else if (eventType === 'AR_CASH_APPLICATION_REVERSED' && payload?.reversalId) {
+          db.prepare(`
+            UPDATE ar_receipt_application_reversals SET status = 'REJECTED'
+            WHERE id = ? AND status = 'PENDING'
+          `).run(Number(payload.reversalId));
+        } else if (eventType === 'AR_CASH_RECEIPT_REVERSED' && payload?.reversalId) {
+          db.prepare(`
+            UPDATE ar_receipt_reversals SET status = 'REJECTED'
+            WHERE id = ? AND status = 'PENDING'
+          `).run(Number(payload.reversalId));
         } else if (eventType === 'AR_WRITE_OFF') {
           db.prepare(`
             UPDATE ar_write_offs SET status = 'REJECTED'
@@ -3311,6 +4167,51 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
               SET posting_status = 'POSTED', gl_event_id = ?, journal_entry_id = ?, posted_at = ?
               WHERE id = ?
             `).run(Number(body.eventId || 0), Number(body.journalEntryId || 0), utcNowIso(), Number(payload.applicationId));
+          }
+        } else if (_evt.event_type === 'AR_CASH_APPLICATION_REVERSED' && payload?.reversalId) {
+          const reversal = db.prepare(`
+            SELECT id, application_id AS applicationId, receipt_id AS receiptId, invoice_id AS invoiceId, amount_cents AS amountCents
+            FROM ar_receipt_application_reversals WHERE id = ? AND status = 'PENDING'
+          `).get(Number(payload.reversalId));
+          if (reversal) {
+            const now = utcNowIso();
+            db.prepare(`
+              UPDATE ar_receipt_application_reversals
+              SET status = 'POSTED', posted_at = ?
+              WHERE id = ? AND status = 'PENDING'
+            `).run(now, Number(reversal.id));
+            db.prepare(`
+              UPDATE ar_receipt_applications SET reversed_at = ?
+              WHERE id = ? AND reversed_at IS NULL
+            `).run(now, Number(reversal.applicationId));
+            db.prepare(`
+              UPDATE ar_invoices
+              SET balance_cents = MIN(total_cents, balance_cents + ?),
+                  status = CASE WHEN balance_cents + ? >= total_cents THEN 'OPEN' ELSE 'PARTIAL' END
+              WHERE id = ?
+            `).run(Number(reversal.amountCents), Number(reversal.amountCents), Number(reversal.invoiceId));
+            db.prepare(`
+              UPDATE ar_receipts
+              SET unapplied_cents = MIN(total_cents, unapplied_cents + ?),
+                  status = CASE WHEN unapplied_cents + ? >= total_cents THEN 'UNAPPLIED' ELSE 'PARTIAL' END
+              WHERE id = ?
+            `).run(Number(reversal.amountCents), Number(reversal.amountCents), Number(reversal.receiptId));
+          }
+        } else if (_evt.event_type === 'AR_CASH_RECEIPT_REVERSED' && payload?.reversalId) {
+          const reversal = db.prepare(`
+            SELECT id, receipt_id AS receiptId FROM ar_receipt_reversals
+            WHERE id = ? AND status = 'PENDING'
+          `).get(Number(payload.reversalId));
+          if (reversal) {
+            const now = utcNowIso();
+            db.prepare(`
+              UPDATE ar_receipt_reversals SET status = 'POSTED', posted_at = ?
+              WHERE id = ? AND status = 'PENDING'
+            `).run(now, Number(reversal.id));
+            db.prepare(`
+              UPDATE ar_receipts SET status = 'REVERSED', unapplied_cents = 0
+              WHERE id = ?
+            `).run(Number(reversal.receiptId));
           }
         } else if (_evt.event_type === 'AR_WRITE_OFF' && payload?.writeOffId) {
           const writeOff = db.prepare('SELECT invoice_id AS invoiceId, amount_cents AS amountCents FROM ar_write_offs WHERE id = ? AND status = \'PENDING_POSTING\'')
@@ -3433,6 +4334,18 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     getAging,
     recordReceipt,
     applyReceipt,
+    reverseReceiptApplication,
+    reverseReceipt,
+    getReceivablesMetrics,
+    createDunningSchedule,
+    listDunningSchedules,
+    runDunningSchedules,
+    listCommunications,
+    recordCommunicationDelivery,
+    createDisputeCommunication,
+    generateCustomerStatement,
+    getCustomerStatement,
+    listCustomerStatements,
     createDispute,
     getDispute,
     listDisputes,
@@ -3440,6 +4353,10 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     recordCollectionActivity,
     createPaymentPlan,
     approvePaymentPlan,
+    listPaymentPlans,
+    getPaymentPlan,
+    recordPaymentPlanInstallment,
+    adjustPaymentPlan,
     createWriteOff,
     approveWriteOff,
     rejectWriteOff,

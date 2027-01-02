@@ -22,13 +22,15 @@ const validPayloads = {
   AR_LATE_FEE_POSTED: { amountCents: 550, subtotalCents: 500, taxCents: 50, taxTreatment: 'TAX_EXCLUSIVE', lines: [{ sourceLineId: 12, lineNumber: 1, quantityMilli: 1000, unitPriceCents: 500, amountCents: 500, taxCode: 'GST', taxCodeId: 4, taxCodeVersionId: 9, taxRateBps: 1000, taxAppliesTo: 'sales', taxIsRecoverable: false, taxReportCategory: 'standard' }], invoiceId: 24, relatedInvoiceId: 21, invoiceType: 'LATE_FEE', invoiceNumber: 'LF-24', customerId: 31 },
   AR_CASH_RECEIVED: { amountCents: 5000, receiptId: 41, customerId: null, receiptReference: 'BANK-REF', method: 'EFT' },
   AR_CASH_APPLIED: { amountCents: 2500, receiptId: 41, invoiceId: 21, applicationId: 51, customerId: 31 },
+  AR_CASH_APPLICATION_REVERSED: { amountCents: 2500, receiptId: 41, invoiceId: 21, applicationId: 51, reversalId: 81, customerId: 31 },
+  AR_CASH_RECEIPT_REVERSED: { amountCents: 5000, receiptId: 41, reversalId: 82, customerId: null },
   AR_BAD_DEBT_PROVISION: { amountCents: 700, provisionId: 61, period: '2026-12', riskClass: 'HIGH', customerId: null },
   AR_WRITE_OFF: { amountCents: 700, invoiceId: 21, writeOffId: 71 },
 };
 
-test('#1276 AC-01: Payables and Receivables publish exactly ten immutable v1 event/schema registrations', () => {
+test('#1276 AC-01: Payables and Receivables publish exactly twelve immutable v1 event/schema registrations', () => {
   const entries = Object.values(REGISTRATIONS);
-  assert.equal(entries.length, 10);
+  assert.equal(entries.length, 12);
   assert.deepEqual(entries.map((entry) => entry.eventType).sort(), Object.keys(validPayloads).sort());
   const pairs = new Set(), contractIds = new Set(), schemaIds = new Set();
   for (const entry of entries) {

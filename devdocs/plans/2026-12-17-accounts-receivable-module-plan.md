@@ -1,8 +1,8 @@
 # Entry.Receivables — Accounts Receivable Module & Implementation Plan
 
-> **Status:** `In Progress`
+> **Status:** `Implemented` (#1031 reconciled 2027-01-03; bounded exceptions deferred)
 > **Owner:** entry.receivables
-> **Updated:** `2026-12-19`
+> **Updated:** `2027-01-03`
 > **Roadmap Stage:** [Wave 4 / Layer 4 — Receivables Satellite Module](2026-12-10-entry_erp_unified_roadmap.md)
 > **Linked Issues:** [#165](https://github.com/chrissherlock/entry/issues/165), [#174](https://github.com/chrissherlock/entry/issues/174), [#184](https://github.com/chrissherlock/entry/issues/184), [#185](https://github.com/chrissherlock/entry/issues/185)
 > **Related ADR:** [ADR-0013 — Line-Level Tax Classification for Receivables Posting](../../docs/adr/0013-line-level-tax-classification-for-receivables.md)
@@ -17,9 +17,9 @@ Entry.Books currently contains an in-core operational receivables slice (`src/mo
 
 Promote Accounts Receivable into a first-class, isolated satellite application—**Entry.Receivables** (`apps/receivables/`, mounted at `/receivables`, canonical module ID `entry.books.ar`, with `entry.receivables` retained as an alias)—that owns the operational **Order-to-Cash (O2C)** receivables lifecycle while posting authoritative double-entry accounting events to `Entry.Books` via `POST /api/v1/ledger-events`.
 
-## Implementation status (2026-12-19)
+## Implementation status (2027-01-03 reconciliation)
 
-The status below reflects merged work on main as of 2026-12-19. PR merge and CI evidence do not constitute production deployment or production-tenant migration sign-off.
+The status below reconciles the original #169 closure evidence against current source and tests under #1031. PR merge and CI evidence do not constitute production deployment or production-tenant migration sign-off. Confirmed missing workflows (receipt/application reversals and reapplication, dunning delivery/escalation, statements, payment-plan execution/adjustment, management metrics and published Books metadata APIs) are now implemented and covered by `receivables-lifecycle-completion.test.js` and `receivables-books-metadata-api.test.js`. Projects→Receivables billing remains #1117, foreign-currency AR remains #126, external email/PDF provider transport remains an extension, and production migration cutover remains deferred.
 
 Credit-limit enforcement for [#184](https://github.com/chrissherlock/entry/issues/184) was merged in [PR #193](https://github.com/chrissherlock/entry/pull/193): invoice commitment checks the configured customer and ancestor-group limits inside the tenant's `BEGIN IMMEDIATE` transaction. Exposure includes pending and disputed invoice balances; unapplied cash and unposted credits/applications/write-offs do not reduce it. The alpha policy is hard-stop only; warning/override workflows remain explicitly deferred. Durable operational actor attribution is being implemented in PR #194 against [#185](https://github.com/chrissherlock/entry/issues/185).
 
@@ -28,16 +28,16 @@ The initial satellite implementation is tracked by [Issue #165](https://github.c
 | Plan phase | Implementation status |
 |---|---|
 | 1. Satellite, customer/credit master, invoicing and Books posting | Satellite database, customer/credit, invoice and credit-memo services, outbox, Books handlers, RBAC/SoD and initial workbench are implemented. Books posting/reconciliation integration and tenant lifecycle/isolation verification are recorded as complete by #167 and #171. Line-level mixed-tax posting and BAS tax-code traceability were implemented and merged in PR #175; ADR-0013 records the accepted contract. |
-| 2. Aging, cash application and reconciliation | Aging, receipt capture, unapplied cash, exact-reference allocation and control-balance export have service/API implementations. Tenant-specific Books tie-out and historical movement calculations have automated test coverage. The current UI does not expose these workflows. Receipt/application reversal and reapplication remain deferred to #169. |
-| 3. Deductions, disputes and collections | Dispute/deduction records, collection activities, resolution gates and a collections queue have service/API foundations. Automated escalation and delivered communications remain deferred to #169; the current UI does not expose a full collections workbench. |
-| 4. Collections and reserves | Payment-plan preparation/approval, write-off approval and bad-debt provision event foundations are implemented. Payment-plan installment execution, dunning delivery, reserve modelling and management metrics remain deferred to #169. The current UI does not expose these workflows. |
+| 2. Aging, cash application and reconciliation | IMPLEMENTED under #1031: aging, receipt capture, unapplied cash, exact-reference allocation, receipt/application reversal with compensating Books events, reapplication and control-balance tie-out verified. |
+| 3. Deductions, disputes and collections | IMPLEMENTED under #1031: dispute/deduction records, resolution gates, collections queue, dunning schedules, reminders/escalation, delivery evidence and dispute communication evidence verified; v2 workbench exposes the communications view. |
+| 4. Collections and reserves | IMPLEMENTED under #1031: payment-plan preparation/approval, installment payment/missed/default handling, independent adjustment, write-off approval, bad-debt provisions and ageing/DSO/BQI/CEI/collection metrics verified. |
 | 5. Migration and deprecation | Guarded, idempotent migration tooling has passed alpha-stage synthetic, file-backed migration and backup/restore verification recorded under closed #168. This is not production migration evidence. Real-tenant cutover and legacy-route retirement remain deferred until production tenants exist and deployment-specific parity/sign-off is completed. |
 
 **Verification issue status:**
 
 - [#167](https://github.com/chrissherlock/entry/issues/167) — **Closed.** Books posting integration, configured control-account identity, historical movement calculations, failure/retry and tenant GL/subledger tie-out have automated verification.
 - [#168](https://github.com/chrissherlock/entry/issues/168) — **Closed for alpha acceptance.** Representative synthetic file-backed migration, record/reference preservation, balance parity, idempotency and backup/restore were tested. This does not authorise production migration or legacy-route retirement.
-- [#169](https://github.com/chrissherlock/entry/issues/169) — **Open.** Tracks deferred O2C workflows: reversals/reapplication, statements, delivered dunning, richer remittance matching, payment-plan installment execution and management metrics.
+- [#169](https://github.com/chrissherlock/entry/issues/169) — **Closed; closure claims reconciled under #1031.** The previously missing O2C workflows (reversals/reapplication, statements, delivered dunning, payment-plan installment execution and management metrics) are implemented and tested under #1031.
 - [#170](https://github.com/chrissherlock/entry/issues/170) — **Closed.** Maker-checker approval for credit memos and write-offs is implemented and covered by regression tests.
 - [#171](https://github.com/chrissherlock/entry/issues/171) — **Closed.** Tenant isolation, provisioning/deletion lifecycle, backup/restore, concurrent writes and tenant-specific reconciliation callback selection are covered by integration tests.
 

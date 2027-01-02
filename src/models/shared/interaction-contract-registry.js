@@ -159,13 +159,15 @@ const EVENT_PRODUCER_TRACE = Object.freeze({
   PAYABLES_INVOICE_POSTED: { sourcePath: 'apps/payables/service.js', outboxTable: 'payables_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
   PAYABLES_PAYMENT_DISPATCHED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1030' },
 
-  // Receivables (8 active producers)
+  // Receivables (10 active producers)
   AR_INVOICE_POSTED: { sourcePath: 'apps/receivables/service.js', outboxTable: 'ar_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
   AR_CREDIT_MEMO_POSTED: { sourcePath: 'apps/receivables/service.js', outboxTable: 'ar_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
   AR_DEBIT_MEMO_POSTED: { sourcePath: 'apps/receivables/service.js', outboxTable: 'ar_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
   AR_LATE_FEE_POSTED: { sourcePath: 'apps/receivables/service.js', outboxTable: 'ar_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
   AR_CASH_RECEIVED: { sourcePath: 'apps/receivables/service.js', outboxTable: 'ar_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
   AR_CASH_APPLIED: { sourcePath: 'apps/receivables/service.js', outboxTable: 'ar_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
+  AR_CASH_APPLICATION_REVERSED: { sourcePath: 'apps/receivables/service.js', outboxTable: 'ar_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
+  AR_CASH_RECEIPT_REVERSED: { sourcePath: 'apps/receivables/service.js', outboxTable: 'ar_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
   AR_BAD_DEBT_PROVISION: { sourcePath: 'apps/receivables/service.js', outboxTable: 'ar_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
   AR_WRITE_OFF: { sourcePath: 'apps/receivables/service.js', outboxTable: 'ar_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
 
