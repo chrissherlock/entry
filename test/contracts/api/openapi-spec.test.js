@@ -17,6 +17,10 @@ test('OpenAPI v1.json declares OpenAPI 3.1 and includes required schemas, securi
   assert.ok(spec.paths['/meta']?.get);
   assert.ok(spec.paths['/openapi.json']?.get);
   assert.ok(spec.paths['/accounting/commands']?.post);
+  assert.deepEqual(spec.components.schemas.AccountingCommandRequest.properties.commandVersion.enum, [1]);
+  assert.equal(spec.components.schemas.AccountingCommandRequest.properties.commandVersion.default, 1);
+  assert.deepEqual(spec.components.schemas.AccountingCommandOutcome.properties.commandVersion.enum, [1]);
+  assert.match(spec.paths['/accounting/commands'].post.responses['400'].description, /UNSUPPORTED_COMMAND_VERSION/);
   assert.ok(spec.paths['/accounts']?.get);
   assert.ok(spec.paths['/reports/trial-balance']?.get);
 });

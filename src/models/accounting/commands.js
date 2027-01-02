@@ -12,6 +12,7 @@ import crypto from 'node:crypto';
 import { runInTransaction, utcNowIso } from '../../../packages/shared-runtime/index.js';
 import { LedgerError } from '../ledger/ledger.js';
 import { actorHasPermission } from '../auth/permissions.js';
+import { SUPPORTED_ACCOUNTING_COMMAND_VERSIONS } from '../shared/compatibility.js';
 import {
   ACCOUNTING_COMMAND_PAYLOAD_SCHEMAS,
   validateAccountingCommandPayload,
@@ -78,8 +79,11 @@ function canonicalize(value) {
   return value;
 }
 
-function commandRequestHash(commandType, payload) {
-  return crypto.createHash('sha256').update(JSON.stringify(canonicalize({ commandType, payload }))).digest('hex');
+function commandRequestHash(commandType, payload, commandVersion = undefined) {
+  const body = commandVersion === undefined
+    ? { commandType, payload }
+    : { commandType, commandVersion, payload };
+  return crypto.createHash('sha256').update(JSON.stringify(canonicalize(body))).digest('hex');
 }
 
 function ensureCommandLogTable(db) {
@@ -96,6 +100,7 @@ function ensureCommandLogTable(db) {
       journal_entry_id INTEGER,
       actor_username TEXT NOT NULL DEFAULT '',
       status TEXT NOT NULL DEFAULT 'posted',
+      command_version INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
     CREATE INDEX IF NOT EXISTS idx_acc_cmd_ledger_source
@@ -107,6 +112,7 @@ function ensureCommandLogTable(db) {
   }
   if (!cols.has('request_hash')) db.exec('ALTER TABLE accounting_command_log ADD COLUMN request_hash TEXT;');
   if (!cols.has('response_json')) db.exec('ALTER TABLE accounting_command_log ADD COLUMN response_json TEXT;');
+  if (!cols.has('command_version')) db.exec('ALTER TABLE accounting_command_log ADD COLUMN command_version INTEGER NOT NULL DEFAULT 1;');
 }
 
 function assertNoArbitraryPostingLines(commandType, payload) {
@@ -175,6 +181,7 @@ export function createAccountingCommands(
     return db
       .prepare(
         `SELECT id, ledger_id AS ledgerId, command_type AS commandType,
+                command_version AS commandVersion,
                 source_system AS sourceSystem, external_reference AS externalReference,
                 resource_type AS resourceType, resource_id AS resourceId,
                 journal_entry_id AS journalEntryId, actor_username AS actorUsername,
@@ -188,6 +195,7 @@ export function createAccountingCommands(
         ...r,
         id: Number(r.id),
         ledgerId: Number(r.ledgerId),
+        commandVersion: Number(r.commandVersion || 1),
         resourceId: r.resourceId !== null ? Number(r.resourceId) : null,
         journalEntryId: r.journalEntryId !== null ? Number(r.journalEntryId) : null,
       }));
@@ -217,10 +225,23 @@ export function createAccountingCommands(
   }
 
   function executeCommand(
-    { commandType, payload = {}, sourceSystem = '', externalReference = '' } = {},
+    { commandType, commandVersion = undefined, payload = {}, sourceSystem = '', externalReference = '' } = {},
     ledgerId = null,
     actor = null
   ) {
+    const cleanVersion = commandVersion === undefined ? 1 : commandVersion;
+    if (
+      typeof cleanVersion !== 'number' ||
+      !Number.isSafeInteger(cleanVersion) ||
+      cleanVersion <= 0 ||
+      !SUPPORTED_ACCOUNTING_COMMAND_VERSIONS.includes(cleanVersion)
+    ) {
+      throw new LedgerError(
+        `Unsupported accounting commandVersion "${commandVersion}". Supported versions: ${SUPPORTED_ACCOUNTING_COMMAND_VERSIONS.join(', ')}.`,
+        400,
+        'UNSUPPORTED_COMMAND_VERSION'
+      );
+    }
     const cleanType = String(commandType || '').trim();
     const contract = ACCOUNTING_COMMAND_CONTRACTS[cleanType];
     if (!contract) {
@@ -258,7 +279,10 @@ export function createAccountingCommands(
       );
     }
 
-    const requestHash = cleanSource && cleanExtRef ? commandRequestHash(cleanType, payload) : null;
+    const requestHash = cleanSource && cleanExtRef ? commandRequestHash(cleanType, payload, cleanVersion) : null;
+    const legacyRequestHash = cleanSource && cleanExtRef && cleanVersion === 1
+      ? commandRequestHash(cleanType, payload)
+      : null;
 
     return runInTransaction(db, () => {
       if (cleanSource && cleanExtRef) {
@@ -269,9 +293,14 @@ export function createAccountingCommands(
            WHERE ledger_id = ? AND source_system = ? AND external_reference = ?`
         ).get(activeLedger.id, cleanSource, cleanExtRef);
         if (dup) {
-          if (dup.commandType === cleanType && dup.requestHash === requestHash && dup.responseJson) {
+          if (
+            dup.commandType === cleanType &&
+            (dup.requestHash === requestHash || (legacyRequestHash && dup.requestHash === legacyRequestHash)) &&
+            dup.responseJson
+          ) {
             try {
-              return JSON.parse(dup.responseJson);
+              const replay = JSON.parse(dup.responseJson);
+              return { ...replay, commandVersion: replay.commandVersion ?? cleanVersion };
             } catch {
               throw new LedgerError(`Stored result for accounting command #${dup.id} is unreadable; manual reconciliation is required.`, 500);
             }
@@ -358,8 +387,8 @@ export function createAccountingCommands(
           `INSERT INTO accounting_command_log (
             ledger_id, command_type, correlation_id, source_system, external_reference,
             resource_type, resource_id, journal_entry_id, actor_username, status, created_at,
-            request_hash
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'posted', ?, ?)`
+            request_hash, command_version
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'posted', ?, ?, ?)`
         )
         .run(
           activeLedger.id,
@@ -372,7 +401,8 @@ export function createAccountingCommands(
           journalEntryId,
           actor.username || 'system',
           postedAt,
-          requestHash
+          requestHash,
+          cleanVersion
         );
 
       const commandId = Number(info.lastInsertRowid);
@@ -391,6 +421,7 @@ export function createAccountingCommands(
           payload: {
             commandId,
             commandType: cleanType,
+            commandVersion: cleanVersion,
             resourceType,
             resourceId,
             journalEntryId,
@@ -410,6 +441,7 @@ export function createAccountingCommands(
           details: {
             commandId,
             commandType: cleanType,
+            commandVersion: cleanVersion,
             sourceSystem: cleanSource || null,
             externalReference: cleanExtRef || null,
             journalEntryId,
@@ -425,6 +457,7 @@ export function createAccountingCommands(
       const response = {
         commandId,
         commandType: cleanType,
+        commandVersion: cleanVersion,
         status: 'posted',
         ledgerId: activeLedger.id,
         sourceSystem: cleanSource || null,

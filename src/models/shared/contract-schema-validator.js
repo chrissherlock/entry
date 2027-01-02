@@ -168,9 +168,10 @@ export function validateAgainstSchema(schema, value, { path = '$' } = {}) {
  */
 export const ACCOUNTING_COMMAND_RESPONSE_SCHEMA = Object.freeze({
   type: 'object',
-  required: ['commandId', 'commandType', 'status', 'ledgerId', 'postedAt'],
+  required: ['commandId', 'commandType', 'commandVersion', 'status', 'ledgerId', 'postedAt'],
   properties: {
     commandId: { type: 'integer', minimum: 1 },
+    commandVersion: { type: 'integer', enum: [1] },
     commandType: { type: 'string', minLength: 1 },
     status: { type: 'string', enum: ['posted'] },
     ledgerId: { type: 'integer', minimum: 1 },

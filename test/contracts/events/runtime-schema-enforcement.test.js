@@ -16,10 +16,13 @@ import {
   findBooksLedgerEventSchemaRegistration,
 } from '../../../src/models/shared/books-ledger-event-schema-registry.js';
 import {
+  ACCOUNTING_COMMAND_RESPONSE_SCHEMA,
   buildLedgerEventPayloadSchema,
   validateAccountingCommandPayload,
+  validateAgainstSchema,
   validateLiveLedgerEventContract,
 } from '../../../src/models/shared/contract-schema-validator.js';
+import { SUPPORTED_ACCOUNTING_COMMAND_VERSIONS } from '../../../src/models/shared/compatibility.js';
 import {
   GOVERNANCE_AUDIT_SCHEMA_VERSION,
   GOVERNANCE_AUDIT_TARGET_KINDS,
@@ -51,6 +54,27 @@ test('#1131 AC-03.1: Books accounting command boundary enforces canonical payloa
     for (const c of discovered) {
       assert.ok(c.payloadSchema && c.payloadSchema.$id, `command ${c.commandType} must publish payloadSchema`);
     }
+
+    assert.deepEqual(SUPPORTED_ACCOUNTING_COMMAND_VERSIONS, [1]);
+    assert.equal(validateAgainstSchema(ACCOUNTING_COMMAND_RESPONSE_SCHEMA, {
+      commandId: 1, commandType: 'invoice.issue', commandVersion: 1, status: 'posted', ledgerId: 1,
+      postedAt: '2026-07-01T00:00:00Z',
+    }).valid, true);
+    assert.equal(validateAgainstSchema(ACCOUNTING_COMMAND_RESPONSE_SCHEMA, {
+      commandId: 1, commandType: 'invoice.issue', commandVersion: 2, status: 'posted', ledgerId: 1,
+      postedAt: '2026-07-01T00:00:00Z',
+    }).valid, false);
+
+    // Unsupported commandVersion fails before schema/mutation and writes zero rows
+    assert.throws(
+      () => commands.executeCommand(
+        { commandType: 'invoice.issue', commandVersion: 2, payload: {} },
+        null,
+        OPERATOR_ACTOR,
+      ),
+      (err) => err.status === 400 && err.code === 'UNSUPPORTED_COMMAND_VERSION',
+    );
+    assert.equal(db.prepare('SELECT COUNT(*) AS cnt FROM accounting_command_log').get().cnt, 0);
 
     // Invalid invoice.issue payload (missing required fields + invalid date) fails closed BEFORE mutation
     assert.throws(

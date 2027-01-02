@@ -96,7 +96,7 @@ Satellite modules (`Entry.Lease`, `Entry.Loan`, `Entry.Stock`, `Entry.Pay`, `erp
 ### Canonical Accounting Commands
 - `GET /api/v1/accounting/commands/contracts` — Discover supported command contracts and enforced machine-readable `payloadSchema` definitions.
 - `GET /api/v1/accounting/commands` — Inspect submitted accounting commands.
-- `POST /api/v1/accounting/commands` — Execute an idempotent business command (`invoice.issue`, `receipt.record`, `bill.record`, `bill.pay`, `journal.post_external`, `journal.reverse`). Requests are validated fail-closed against the canonical command schema before mutation (`400 COMMAND_SCHEMA_VALIDATION_FAILED`).
+- `POST /api/v1/accounting/commands` — Execute an idempotent business command (`invoice.issue`, `receipt.record`, `bill.record`, `bill.pay`, `journal.post_external`, `journal.reverse`). Accepts explicit integer `commandVersion` (supported `[1]`, omitted defaults to `1`); unsupported values fail before mutation with `400 UNSUPPORTED_COMMAND_VERSION`. Requests are validated fail-closed against the canonical command schema before mutation (`400 COMMAND_SCHEMA_VALIDATION_FAILED`). Responses include `commandVersion`, and equal retries with omitted or explicit version `1` replay the original result.
 
 ### Authoritative Ledger Events Inbox (`POST /api/v1/ledger-events`) & Posting Rules Engine (`books-api 1.2`)
 

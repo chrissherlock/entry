@@ -87,6 +87,33 @@ test('#18: canonical accounting commands enforce business boundaries, reject arb
     assert.equal(ctx.ledger.listJournalEntries(1).length, beforeEntries);
     assert.equal(ctx.accountingCommands.listCommands(1).length, 0);
 
+    // 3a. Unsupported commandVersion values fail closed before mutation and write zero log rows
+    for (const badVersion of [2, 0, 'abc', null, 1.5, true]) {
+      assert.throws(
+        () => ctx.accountingCommands.executeCommand(
+          {
+            commandType: 'journal.post_external',
+            commandVersion: badVersion,
+            sourceSystem: 'erp-sync',
+            externalReference: `BAD-VERSION-${String(badVersion)}`,
+            payload: {
+              date: '2026-07-10',
+              description: 'Unsupported command version',
+              lines: [
+                { accountId: expense.id, debit: '10.00', credit: '0.00' },
+                { accountId: cash.id, debit: '0.00', credit: '10.00' },
+              ],
+            },
+          },
+          1,
+          admin
+        ),
+        (err) => err.status === 400 && err.code === 'UNSUPPORTED_COMMAND_VERSION'
+      );
+    }
+    assert.equal(ctx.accountingCommands.listCommands(1).length, 0);
+    assert.equal(ctx.ledger.listJournalEntries(1).length, beforeEntries);
+
     // 4. Valid external journal command posts atomically with full traceability
     const posted = ctx.accountingCommands.executeCommand(
       {
@@ -106,6 +133,7 @@ test('#18: canonical accounting commands enforce business boundaries, reject arb
       admin
     );
     assert.equal(posted.status, 'posted');
+    assert.equal(posted.commandVersion, 1);
     assert.equal(posted.sourceSystem, 'shopify-pos');
     assert.equal(posted.externalReference, 'ORD-1001');
     assert.ok(posted.journalEntryId > 0);
@@ -154,6 +182,32 @@ test('#18: canonical accounting commands enforce business boundaries, reject arb
     );
     assert.deepEqual(replayed, posted);
     assert.equal(ctx.ledger.listJournalEntries(1).length, 1);
+
+    // 5b. Explicit commandVersion: 1 succeeds, is stored, and replays identically when retried omitted.
+    const explicitVersionCommand = {
+      commandType: 'journal.post_external',
+      commandVersion: 1,
+      sourceSystem: 'shopify-pos',
+      externalReference: 'ORD-1002',
+      payload: {
+        date: '2026-07-15',
+        description: 'Explicit command version posting',
+        lines: [
+          { accountId: cash.id, debit: '25.00', credit: '0.00' },
+          { accountId: revenue.id, debit: '0.00', credit: '25.00' },
+        ],
+      },
+    };
+    const explicitPosted = ctx.accountingCommands.executeCommand(explicitVersionCommand, 1, admin);
+    assert.equal(explicitPosted.commandVersion, 1);
+    assert.equal(ctx.accountingCommands.listCommands(1).find((c) => c.externalReference === 'ORD-1002').commandVersion, 1);
+    const explicitReplayOmitted = ctx.accountingCommands.executeCommand(
+      { ...explicitVersionCommand, commandVersion: undefined },
+      1,
+      admin
+    );
+    assert.deepEqual(explicitReplayOmitted, explicitPosted);
+    assert.equal(ctx.ledger.listJournalEntries(1).length, 2);
 
     // 6. Locked fiscal period rejects posting and rolls back completely
     ctx.ledger.setPeriodLock(1, { lockThroughDate: '2026-06-30' }, admin);

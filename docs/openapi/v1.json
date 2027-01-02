@@ -142,6 +142,12 @@
         "type": "object",
         "required": ["commandType", "payload"],
         "properties": {
+          "commandVersion": {
+            "type": "integer",
+            "enum": [1],
+            "default": 1,
+            "description": "Explicit Accounting Command contract version. Omitted values default to 1; unsupported values return 400 UNSUPPORTED_COMMAND_VERSION."
+          },
           "commandType": {
             "type": "string",
             "enum": [
@@ -160,10 +166,11 @@
       },
       "AccountingCommandOutcome": {
         "type": "object",
-        "required": ["commandId", "commandType", "status", "ledgerId", "postedAt"],
+        "required": ["commandId", "commandType", "commandVersion", "status", "ledgerId", "postedAt"],
         "properties": {
           "commandId": { "type": "integer" },
           "commandType": { "type": "string" },
+          "commandVersion": { "type": "integer", "enum": [1], "default": 1 },
           "status": { "type": "string", "enum": ["posted"] },
           "ledgerId": { "type": "integer" },
           "sourceSystem": { "type": ["string", "null"] },
@@ -486,6 +493,7 @@
             "application/json": {
               "schema": { "$ref": "#/components/schemas/AccountingCommandRequest" },
               "example": {
+                "commandVersion": 1,
                 "commandType": "journal.post_external",
                 "sourceSystem": "shopify-pos",
                 "externalReference": "ORD-1001",
@@ -510,7 +518,10 @@
               }
             }
           },
-          "400": { "$ref": "#/components/responses/BadRequest" },
+          "400": {
+            "description": "Validation or command-version error, including 400 UNSUPPORTED_COMMAND_VERSION for an unsupported commandVersion.",
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "409": { "$ref": "#/components/responses/Conflict" },

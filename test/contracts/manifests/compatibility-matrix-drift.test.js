@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import {
   CURRENT_UI_RELEASE,
   MODULE_MANIFESTS,
+  SUPPORTED_ACCOUNTING_COMMAND_VERSIONS,
   SUPPORTED_LEDGER_EVENT_VERSIONS,
   UI_RELEASES,
   evaluateCompatibilityMatrix,
@@ -58,6 +59,8 @@ test('#63: Compatibility matrix, OpenAPI v1.json, books-v1.md, and live books.db
   assert.match(matrixDoc, new RegExp(`\`${booksApiVer.replace('.', '\\.')}\``));
   assert.match(matrixDoc, new RegExp(`\`v${booksDbVer}\``));
   assert.ok(SUPPORTED_LEDGER_EVENT_VERSIONS.includes(1));
+  assert.deepEqual([...SUPPORTED_ACCOUNTING_COMMAND_VERSIONS], [1]);
+  assert.deepEqual(matrixEval.supportedAccountingCommandVersions, [1]);
 
   // 5. Platform UI/UX release registry (Australian Landmarks series; active UI is per-user)
   assert.equal(UI_RELEASES['1.0'].codename, 'Kosciuszko');
