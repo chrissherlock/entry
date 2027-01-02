@@ -189,6 +189,8 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/core/core-parties.test.js`
 - `test/integration/core/core-reference-data.test.js`
 - `test/integration/catalog/module-governance-http.test.js` — Catalog Admin per-system module enable/disable, MODULE_DISABLED denial and debug diagnostics.
+- `test/integration/catalog/natural-person-independence-http.test.js` — #1069 ERP API natural-person binding/independence collapse and external-reviewer scope/authority/completion boundaries.
+- `test/unit/erp/natural-person-independence.test.js` — #1069 natural-person collapse, shared-credential rejection, dual-principal authority integration and external-reviewer contract/independence rules.
 - `test/architecture/domain-ownership/domain-ownership-boundaries.test.js`
 - `test/integration/cross-module/module-architecture.test.js`
 - `test/architecture/module-registry/module-lifecycle-governance.test.js`

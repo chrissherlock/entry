@@ -14,6 +14,12 @@
  *   objective restricted-employee boundaries.
  */
 
+import {
+  evaluateNaturalPersonIndependence,
+  resolveNaturalPersonId,
+  validateNaturalPersonBindings,
+} from './natural-person-independence.js';
+
 export const OPERATING_ARRANGEMENTS = Object.freeze([
   'SINGLE_OPERATOR',
   'TWO_PERSON',
@@ -249,6 +255,8 @@ export function evaluateAuthorityForAction({
   relatedPartyPersonIds = [],
   deadlockActive = false,
   assignments = [],
+  naturalPersonBindings = [],
+  sharedCredentialRefs = [],
 } = {}) {
   if (!CANONICAL_RESPONSIBILITIES[activityId]) {
     return { allowed: false, code: 'UNKNOWN_RESPONSIBILITY', reason: `Unknown responsibility "${activityId}".` };
@@ -263,8 +271,51 @@ export function evaluateAuthorityForAction({
 
   const nowMs = Date.parse(String(asOfDate));
   const relatedSet = new Set((relatedPartyPersonIds || []).map((id) => String(id).trim()).filter(Boolean));
-  const approvers = [...new Set((approverPersonIds || []).map((id) => String(id).trim()).filter(Boolean))];
-  const initiator = String(initiatorPersonId || '').trim();
+  const rawApprovers = [...new Set((approverPersonIds || []).map((id) => String(id).trim()).filter(Boolean))];
+  const rawInitiator = String(initiatorPersonId || '').trim();
+
+  const sharedSet = new Set((sharedCredentialRefs || []).map((id) => String(id).trim().toLowerCase()).filter(Boolean));
+  let approvers = rawApprovers;
+  let initiator = rawInitiator;
+  if (Array.isArray(naturalPersonBindings) && naturalPersonBindings.length > 0) {
+    const bindingCheck = validateNaturalPersonBindings(naturalPersonBindings);
+    if (!bindingCheck.valid) {
+      return { allowed: false, code: 'IDENTITY_BINDING_INVALID', reason: bindingCheck.errors[0] };
+    }
+    for (const actor of [...rawApprovers, ...(rawInitiator ? [rawInitiator] : [])]) {
+      if (sharedSet.has(actor.toLowerCase())) {
+        return {
+          allowed: false,
+          code: 'SHARED_CREDENTIAL_REJECTED',
+          reason: 'Shared credentials are not accepted as evidence of natural-person independence.',
+        };
+      }
+    }
+    const resolvedApprovers = [];
+    for (const actor of rawApprovers) {
+      const personId = resolveNaturalPersonId(actor, naturalPersonBindings);
+      if (!personId) {
+        return {
+          allowed: false,
+          code: 'MISSING_NATURAL_PERSON_BINDING',
+          reason: `Approver identity "${actor}" is not bound to a natural person.`,
+        };
+      }
+      if (!resolvedApprovers.includes(personId)) resolvedApprovers.push(personId);
+    }
+    if (rawInitiator) {
+      const resolvedInitiator = resolveNaturalPersonId(rawInitiator, naturalPersonBindings);
+      if (!resolvedInitiator) {
+        return {
+          allowed: false,
+          code: 'MISSING_NATURAL_PERSON_BINDING',
+          reason: `Initiator identity "${rawInitiator}" is not bound to a natural person.`,
+        };
+      }
+      initiator = resolvedInitiator;
+    }
+    approvers = resolvedApprovers;
+  }
 
   // Filter active, in-scope, non-expired, non-restricted-violation assignments for this activity
   const activeAssignments = (assignments || []).filter((a) => {

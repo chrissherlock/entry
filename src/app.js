@@ -33,6 +33,20 @@ import {
   mapLegacyGlobalRoleToModuleGrants,
 } from './models/erp/sod-conflict-matrix.js';
 import {
+  authorizeExternalReviewerAction,
+  ensureNaturalPersonIndependenceSchema,
+  evaluateExternalReviewCompletion,
+  evaluateExternalReviewerIndependence,
+  evaluateNaturalPersonIndependence,
+  getExternalPartyContract,
+  listExternalPartyContracts,
+  listNaturalPersonBindings,
+  listSharedCredentials,
+  recordSharedCredential,
+  registerNaturalPersonBinding,
+  saveExternalPartyContract,
+} from './models/erp/natural-person-independence.js';
+import {
   ACCOUNT_ACCESS_TIER_CATALOG,
   CAPABILITY_REGISTRY,
   INTER_MODULE_REFERENCE_PICKERS,
@@ -2002,6 +2016,82 @@ export function createApp(dbOrCatalog, options = {}) {
       sodRules: SOD_CONFLICT_RULES.map(({ evaluate: _fn, ...meta }) => meta),
     });
   });
+
+  const withErpAdminDatabase = (handler) => (req, res) => {
+    const erpStore = req.ctx?.erpStore || null;
+    if (!erpStore?.db) {
+      res.status(400).json({ error: 'ERP identity database is not available in this mode.', code: 'ERP_STORE_UNAVAILABLE' });
+      return;
+    }
+    try {
+      ensureNaturalPersonIndependenceSchema(erpStore.db);
+      return handler(req, res, erpStore.db);
+    } catch (err) {
+      res.status(err.status || 400).json({ error: err.message || 'Natural-person independence request failed.', code: err.code || 'NATURAL_PERSON_INDEPENDENCE_ERROR' });
+    }
+  };
+
+  app.get('/api/v1/erp/natural-person-bindings', requireAuth, requireErpAdminDuty, withErpAdminDatabase((_req, res, db) => {
+    res.json({ bindings: listNaturalPersonBindings(db), sharedCredentials: listSharedCredentials(db) });
+  }));
+
+  app.post('/api/v1/erp/natural-person-bindings', requireAuth, requireErpAdminDuty, withErpAdminDatabase((req, res, db) => {
+    const binding = registerNaturalPersonBinding(db, req.body || {});
+    res.status(201).json({ binding });
+  }));
+
+  app.post('/api/v1/erp/shared-credentials', requireAuth, requireErpAdminDuty, withErpAdminDatabase((req, res, db) => {
+    const record = recordSharedCredential(db, req.body || {});
+    res.status(201).json({ sharedCredential: record });
+  }));
+
+  app.post('/api/v1/erp/natural-person-independence/evaluate', requireAuth, requireErpAdminDuty, withErpAdminDatabase((req, res, db) => {
+    const bindings = listNaturalPersonBindings(db);
+    const sharedCredentialRefs = [...new Set([
+      ...listSharedCredentials(db).map((row) => row.credentialRef),
+      ...((Array.isArray(req.body?.sharedCredentialRefs) ? req.body.sharedCredentialRefs : [])),
+    ])];
+    const result = evaluateNaturalPersonIndependence({
+      actors: req.body?.actors || [],
+      bindings,
+      sharedCredentialRefs,
+    });
+    res.json({ result });
+  }));
+
+  app.get('/api/v1/erp/external-party-contracts', requireAuth, requireErpAdminDuty, withErpAdminDatabase((_req, res, db) => {
+    res.json({ contracts: listExternalPartyContracts(db) });
+  }));
+
+  app.post('/api/v1/erp/external-party-contracts', requireAuth, requireErpAdminDuty, withErpAdminDatabase((req, res, db) => {
+    const contract = saveExternalPartyContract(db, req.body || {});
+    res.status(201).json({ contract });
+  }));
+
+  app.post('/api/v1/erp/external-party-contracts/:id/independence', requireAuth, requireErpAdminDuty, withErpAdminDatabase((req, res, db) => {
+    const row = getExternalPartyContract(db, req.params.id);
+    if (!row) return res.status(404).json({ error: 'External party contract not found.', code: 'EXTERNAL_PARTY_NOT_FOUND' });
+    const result = evaluateExternalReviewerIndependence({
+      contract: row.contract,
+      reviewActivity: req.body?.reviewActivity || '',
+      reviewScope: req.body?.reviewScope || [],
+    });
+    res.status(result.independent ? 200 : 403).json({ result });
+  }));
+
+  app.post('/api/v1/erp/external-party-contracts/:id/authorize', requireAuth, requireErpAdminDuty, withErpAdminDatabase((req, res, db) => {
+    const row = getExternalPartyContract(db, req.params.id);
+    if (!row) return res.status(404).json({ error: 'External party contract not found.', code: 'EXTERNAL_PARTY_NOT_FOUND' });
+    const result = authorizeExternalReviewerAction({ contract: row.contract, action: req.body?.action || '' });
+    res.status(result.allowed ? 200 : 403).json({ result });
+  }));
+
+  app.post('/api/v1/erp/external-party-contracts/:id/review-completion', requireAuth, requireErpAdminDuty, withErpAdminDatabase((req, res, db) => {
+    const row = getExternalPartyContract(db, req.params.id);
+    if (!row) return res.status(404).json({ error: 'External party contract not found.', code: 'EXTERNAL_PARTY_NOT_FOUND' });
+    const result = evaluateExternalReviewCompletion({ contract: row.contract, evidence: req.body?.evidence || null });
+    res.status(result.completed ? 200 : 409).json({ result });
+  }));
 
   app.get('/api/v1/erp/roles', requireAuth, requireErpAdminDuty, (req, res) => {
     const erpStore = req.ctx?.erpStore || null;
