@@ -31,9 +31,13 @@ test('#920 AC-02.2: Projects request schemas validate query/body inputs and reje
   const validQuery = parseReconciliationControlBalancesQuery({
     asOf: '2026-12-28',
     moduleGuid: '11111111-2222-4333-8444-555555555555',
+    ledgerId: '1',
+    bookId: 'default',
   });
   assert.equal(validQuery.asOfDate, '2026-12-28');
   assert.equal(validQuery.moduleGuid, '11111111-2222-4333-8444-555555555555');
+  assert.equal(validQuery.ledgerId, 1);
+  assert.equal(validQuery.entityId, 'default');
 
   assert.throws(
     () => parseReconciliationControlBalancesQuery({ asOf: '2026-02-30' }),
@@ -85,7 +89,7 @@ test('#920 AC-02.1 & AC-02.2: Projects HTTP routes delegate to service and rejec
   const badRec = await fetch(`${baseUrl}/api/v1/reconciliation/control-balances?asOf=not-a-date`);
   assert.equal(badRec.status, 400);
 
-  const okRec = await fetch(`${baseUrl}/api/v1/reconciliation/control-balances?asOf=2026-12-28`);
+  const okRec = await fetch(`${baseUrl}/api/v1/reconciliation/control-balances?asOf=2026-12-28&ledgerId=1&bookId=default`);
   assert.equal(okRec.status, 200);
   const recBody = await okRec.json();
   assert.equal(recBody.asOfDate, '2026-12-28');

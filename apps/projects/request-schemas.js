@@ -34,16 +34,27 @@ export function parseReconciliationControlBalancesQuery(query = {}, headers = {}
     throw new ProjectsError('moduleGuid must be a valid UUID when provided.', 400, 'INVALID_MODULE_GUID');
   }
   const rawLedger = query?.ledgerId ?? headers?.['x-ledger-id'] ?? null;
-  let ledgerId = null;
-  if (rawLedger !== null && rawLedger !== undefined && String(rawLedger).trim() !== '') {
-    ledgerId = Number(rawLedger);
-    if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
-      throw new ProjectsError('Query/header ledgerId must be a positive integer when provided.', 400, 'INVALID_LEDGER_ID');
-    }
+  if (rawLedger === null || rawLedger === undefined || String(rawLedger).trim() === '') {
+    throw new ProjectsError('An explicit authorized ledgerId is required for Projects reconciliation.', 400, 'PROJECTS_SCOPE_REQUIRED');
   }
-  const rawEntity = query?.entityId || headers?.['x-entity-id'] || null;
-  const entityId = rawEntity ? String(rawEntity).trim().slice(0, 80) : null;
-  return { asOfDate: rawAsOf, moduleGuid, ledgerId, entityId };
+  const ledgerId = Number(rawLedger);
+  if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+    throw new ProjectsError('Query/header ledgerId must be a positive integer.', 400, 'INVALID_LEDGER_ID');
+  }
+  const scopes = [
+    query?.bookId,
+    query?.entityId,
+    headers?.['x-book-id'],
+    headers?.['x-entity-id'],
+  ].map((value) => (value !== null && value !== undefined ? String(value).trim() : '')).filter(Boolean);
+  if (scopes.length === 0) {
+    throw new ProjectsError('An explicit bookId or entityId scope is required for Projects reconciliation.', 400, 'PROJECTS_SCOPE_REQUIRED');
+  }
+  if (new Set(scopes.map((scope) => scope.toLowerCase())).size > 1) {
+    throw new ProjectsError('Supplied Projects book and entity scopes do not match.', 422, 'PROJECTS_SCOPE_MISMATCH');
+  }
+  const entityId = scopes[0].slice(0, 80);
+  return { asOfDate: rawAsOf, moduleGuid, ledgerId, entityId, bookId: entityId };
 }
 
 export function parseCreateProjectBody(body) {

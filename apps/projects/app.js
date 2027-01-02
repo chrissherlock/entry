@@ -94,6 +94,21 @@ export function createProjectsApp({ express, dataDir, inMemory = false, resolveS
   router.get('/api/v1/reconciliation/control-balances', authMw, (req, res) => {
     try {
       const input = parseReconciliationControlBalancesQuery(req.query, req.headers);
+      if (typeof getLedgerId === 'function') {
+        let authorized;
+        try {
+          authorized = Number(getLedgerId(req));
+        } catch (err) {
+          return res.status(Number.isInteger(err?.status) ? err.status : 403).json({
+            error: err?.message || 'The requested Projects ledger scope is not authorized.',
+            code: err?.code || 'PROJECTS_LEDGER_SCOPE_FORBIDDEN',
+          });
+        }
+        if (!Number.isSafeInteger(authorized) || authorized <= 0 || authorized !== input.ledgerId) {
+          return res.status(403).json({ error: 'The requested Projects ledger scope is not authorized.', code: 'PROJECTS_LEDGER_SCOPE_FORBIDDEN' });
+        }
+        input.ledgerId = authorized;
+      }
       res.json(getContext(req).service.getControlBalanceReconciliation(input));
     } catch (err) {
       handleError(res, req, err);
@@ -109,9 +124,65 @@ export function createProjectsApp({ express, dataDir, inMemory = false, resolveS
     }
   });
 
+  router.patch('/api/v1/projects/:id', authMw, (req, res) => {
+    try {
+      const body = req.body ?? {};
+      res.json({
+        project: getContext(req).service.amendProject({
+          projectId: req.params.id,
+          name: body.name !== undefined ? body.name : null,
+          contractValueCents: body.contractValueCents !== undefined ? body.contractValueCents : null,
+          budgetTotalCents: body.budgetTotalCents !== undefined ? body.budgetTotalCents : null,
+          actor: req.user,
+        }),
+      });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/projects/:id/status-history', authMw, (req, res) => {
+    try {
+      res.json({ history: getContext(req).service.getProjectStatusHistory(req.params.id) });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/projects/:id/status', authMw, (req, res) => {
+    try {
+      const body = req.body ?? {};
+      res.json(getContext(req).service.transitionProjectStatus({
+        projectId: req.params.id,
+        toStatus: body.status ?? body.toStatus,
+        reason: body.reason || '',
+        changedBy: req.user?.username || req.user?.id || 'system',
+      }));
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
   router.post('/api/v1/projects/:id/wbs', authMw, (req, res) => {
     try {
       res.status(201).json({ wbs: getContext(req).service.createWbsElement({ projectId: req.params.id, ...(req.body ?? {}) }) });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.patch('/api/v1/wbs/:id', authMw, (req, res) => {
+    try {
+      const body = req.body ?? {};
+      res.json({
+        wbs: getContext(req).service.amendWbsElement({
+          wbsElementId: req.params.id,
+          name: body.name !== undefined ? body.name : null,
+          baselineBudgetCents: body.baselineBudgetCents !== undefined ? body.baselineBudgetCents : null,
+          percentCompleteBps: body.percentCompleteBps !== undefined ? body.percentCompleteBps : null,
+          actor: req.user,
+        }),
+      });
     } catch (err) {
       handleError(res, req, err);
     }
