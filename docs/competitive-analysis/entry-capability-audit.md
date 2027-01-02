@@ -566,9 +566,9 @@ This is a preliminary crosswalk: the source CPA map is pinned to `fb9cbeed`, whe
 
 ## 15. Business Action Lineage and end-to-end report implementation — current-main refresh
 
-**Current main:** `a6e8f4e40ce25bf3d95947e21772089ae403e3e3` (2 January 2027).  
-**Implementation PR:** [#1406 — Deliver business action lineage and end-to-end reports](https://github.com/chrissherlock/entry/pull/1406), merged at the current baseline.  
-**Owning issue:** [#1127](https://github.com/chrissherlock/entry/issues/1127).
+**Current main:** `aef5bf39460584fbeadbb848538e4691efc0c142` (2 January 2027).  
+**Implementation PRs:** [#1406 — Deliver business action lineage and end-to-end reports](https://github.com/chrissherlock/entry/pull/1406) and [#1408 — Prove mounted business action lineage end to end](https://github.com/chrissherlock/entry/pull/1408), both merged.  
+**Owning issue:** [#1127](https://github.com/chrissherlock/entry/issues/1127), closed at 5/5 verified.
 
 The current main branch materially advances the cross-module audit and provenance architecture:
 
