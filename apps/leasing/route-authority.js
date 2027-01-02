@@ -73,6 +73,7 @@ export const MODULE_ROUTE_RULES = Object.freeze([
   Object.freeze({ method: 'POST', path: '/api/v1/modifications/batch-cpi', pattern: "^/api/v1/modifications/batch-cpi$", node: 'leases:contract:create' }),
   Object.freeze({ method: 'GET', path: '/api/v1/disclosures/aasb16', pattern: "^/api/v1/disclosures/aasb16$", node: 'leases:contract:read' }),
   Object.freeze({ method: 'GET', path: '/api/v1/assets-sync/events', pattern: "^/api/v1/assets-sync/events$", node: 'leases:contract:read' }),
+  Object.freeze({ method: 'POST', path: '/api/v1/assets-sync/dispatch', pattern: "^/api/v1/assets-sync/dispatch$", node: 'leases:contract:create' }),
   Object.freeze({ method: 'POST', path: '/api/v1/subleases', pattern: "^/api/v1/subleases$", node: 'leases:contract:create' }),
   Object.freeze({ method: 'PATCH', path: '/api/v1/contracts/:id/currency', pattern: "^/api/v1/contracts/[^/]+/currency$", node: 'leases:contract:create' }),
   Object.freeze({ method: 'POST', path: '/api/v1/contracts/:id/fx-remeasure', pattern: "^/api/v1/contracts/[^/]+/fx-remeasure$", node: 'leases:contract:create' }),

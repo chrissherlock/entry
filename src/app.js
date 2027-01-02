@@ -2938,7 +2938,10 @@ export function createApp(dbOrCatalog, options = {}) {
   const projectsApp = createProjectsApp(producerIdentityOpts);
   const investmentsApp = createInvestmentsApp(producerIdentityOpts);
   const assetsApp = createAssetsApp(producerIdentityOpts);
-  const leasingApp = createLeasingRouter(producerIdentityOpts);
+  const leasingApp = createLeasingRouter({
+    ...producerIdentityOpts,
+    resolveAssetsService: (req) => assetsApp.getServiceForRequest(req),
+  });
   const SATELLITE_API_PREFIXES = [
     '/leases/api/v1',
     '/leasing/api/v1',

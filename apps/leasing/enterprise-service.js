@@ -412,14 +412,19 @@ export function createLeasingEnterpriseService(db) {
       // §4.1 Automated Assets Router Sync: publish lease.activated event for ROU_ASSET capitalization
       if (measured.initialRouAssetCents > 0 && !measured.exempt) {
         db.prepare(
-          `INSERT INTO lease_asset_sync_events (contract_id, event_type, effective_date, rou_asset_cents, useful_life_months, payload_json)
-           VALUES (?, 'lease.activated', ?, ?, ?, ?)`
+          `INSERT INTO lease_asset_sync_events (
+             contract_id, event_type, effective_date, rou_asset_cents, useful_life_months,
+             payload_json, book_id, ledger_id, source_version
+           ) VALUES (?, 'lease.activated', ?, ?, ?, ?, ?, ?, ?)`
         ).run(
           c.id,
           effFrom,
           measured.initialRouAssetCents,
           measured.schedule.length || Number(input.termMonths || 36),
-          JSON.stringify({ contractNumber: c.contract_number, title: c.title, classificationId: classId })
+          JSON.stringify({ contractNumber: c.contract_number, title: c.title, classificationId: classId, scheduleVersion: nextVersion }),
+          c.entity_id || 'default',
+          Number(c.ledger_id || 1),
+          nextVersion
         );
       }
 
@@ -2968,15 +2973,26 @@ export function createLeasingEnterpriseService(db) {
 
       // §4.1 Automated Assets Router Sync: publish lease.modified or lease.terminated
       db.prepare(
-        `INSERT INTO lease_asset_sync_events (contract_id, event_type, effective_date, rou_asset_cents, useful_life_months, payload_json)
-         VALUES (?, ?, ?, ?, ?, ?)`
+        `INSERT INTO lease_asset_sync_events (
+           contract_id, event_type, effective_date, rou_asset_cents, useful_life_months,
+           payload_json, book_id, ledger_id, source_version
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         c.id,
         mod.modificationType === 'EARLY_TERMINATION' ? 'lease.terminated' : 'lease.modified',
         mod.effectiveDate,
         mod.newRouAssetCents,
         Math.max(1, mod.revisedRemainingMonths || 1),
-        JSON.stringify({ modificationId: Number(modInfo.lastInsertRowid), modificationType: mod.modificationType })
+        JSON.stringify({
+          modificationId: Number(modInfo.lastInsertRowid),
+          modificationType: mod.modificationType,
+          contractNumber: c.contract_number,
+          title: c.title,
+          scheduleVersion: nextVersion,
+        }),
+        c.entity_id || 'default',
+        Number(c.ledger_id || 1),
+        nextVersion
       );
 
       return {
@@ -3264,43 +3280,71 @@ export function createLeasingEnterpriseService(db) {
   }
 
   function syncPendingRouAssetsToAssetsService(assetsService) {
-    if (!assetsService || typeof assetsService.capitalizeAsset !== 'function') {
-      throw new HttpError('Valid Entry.Assets service instance is required.', 400);
+    if (!assetsService || typeof assetsService.syncRouAsset !== 'function') {
+      throw new HttpError('Valid Entry.Assets service instance with syncRouAsset is required.', 400);
     }
     const pending = db.prepare("SELECT * FROM lease_asset_sync_events WHERE status = 'pending' ORDER BY id ASC").all();
     const synced = [];
+    const failed = [];
     for (const ev of pending) {
-      const payload = JSON.parse(ev.payload_json || '{}');
-      let assetId = null;
-      if (ev.event_type === 'lease.activated' && ev.rou_asset_cents > 0) {
-        const res = assetsService.capitalizeAsset({
-          assetCode: `ROU-${ev.contract_id}-${ev.id}`,
-          name: `ROU Asset — ${payload.title || payload.contractNumber || `Contract #${ev.contract_id}`}`,
+      let payload = {};
+      try { payload = JSON.parse(ev.payload_json || '{}'); } catch { payload = {}; }
+      const contract = db
+        .prepare('SELECT entity_id, ledger_id, contract_number, title FROM lease_contracts WHERE id = ?')
+        .get(ev.contract_id);
+      const sourceVersion = Number(ev.source_version || payload.scheduleVersion || ev.id);
+      try {
+        const result = assetsService.syncRouAsset({
+          eventType: ev.event_type,
+          sourceSystem: 'entry.lease',
+          sourceRecordId: `lease_contract:${ev.contract_id}`,
+          sourceEventId: `lease_asset_sync:${ev.id}`,
+          sourceVersion,
+          bookId: ev.book_id || contract?.entity_id || 'default',
+          ledgerId: Number(ev.ledger_id || contract?.ledger_id || 1),
+          assetCode: `ROU-${ev.contract_id}`,
+          name: `ROU Asset — ${payload.title || contract?.title || payload.contractNumber || contract?.contract_number || `Contract #${ev.contract_id}`}`,
           assetClass: 'ROU_ASSET',
-          acquisitionDate: ev.effective_date,
-          costCents: ev.rou_asset_cents,
-          usefulLifeMonths: ev.useful_life_months,
-          depreciationMethod: 'STRAIGHT_LINE',
-          emitOutbox: false,
+          effectiveDate: ev.effective_date,
+          carryingAmountCents: Number(ev.rou_asset_cents || 0),
+          usefulLifeMonths: Number(ev.useful_life_months || 36),
         });
-        assetId = res.asset?.id || null;
-      } else if (ev.event_type === 'lease.terminated') {
-        const prev = db
-          .prepare("SELECT synced_asset_id FROM lease_asset_sync_events WHERE contract_id = ? AND synced_asset_id IS NOT NULL ORDER BY id DESC LIMIT 1")
-          .get(ev.contract_id);
-        if (prev?.synced_asset_id && typeof assetsService.disposeAsset === 'function') {
-          try {
-            assetsService.disposeAsset({ assetId: prev.synced_asset_id, disposedDate: ev.effective_date, proceedsCents: 0, emitOutbox: false });
-          } catch {
-            // Already disposed
-          }
-          assetId = prev.synced_asset_id;
-        }
+        db.prepare(
+          `UPDATE lease_asset_sync_events
+           SET status = 'synced', synced_asset_id = ?, synced_at = ?, last_error = ''
+           WHERE id = ?`
+        ).run(result.asset?.id || null, new Date().toISOString(), ev.id);
+        synced.push({
+          syncEventId: ev.id,
+          eventType: ev.event_type,
+          contractId: ev.contract_id,
+          syncedAssetId: result.asset?.id || null,
+          sourceVersion,
+          idempotentReplay: Boolean(result.idempotentReplay),
+        });
+      } catch (err) {
+        db.prepare(
+          `UPDATE lease_asset_sync_events
+           SET attempts = attempts + 1, last_error = ?
+           WHERE id = ?`
+        ).run(String(err?.message || 'Assets ROU synchronisation failed.').slice(0, 1000), ev.id);
+        failed.push({
+          syncEventId: ev.id,
+          eventType: ev.event_type,
+          contractId: ev.contract_id,
+          sourceVersion,
+          errorCode: err?.code || 'ASSETS_ROU_SYNC_FAILED',
+          error: err?.message || 'Assets ROU synchronisation failed.',
+        });
       }
-      db.prepare("UPDATE lease_asset_sync_events SET status = 'synced', synced_asset_id = ? WHERE id = ?").run(assetId, ev.id);
-      synced.push({ syncEventId: ev.id, eventType: ev.event_type, contractId: ev.contract_id, syncedAssetId: assetId });
     }
-    return { syncedCount: synced.length, synced };
+    return {
+      processedCount: pending.length,
+      syncedCount: synced.length,
+      failedCount: failed.length,
+      synced,
+      failed,
+    };
   }
 
   // --- §4.2 Sublease & Lessor Accounting (AASB 16.B58) ---

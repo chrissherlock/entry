@@ -1254,6 +1254,12 @@ function applyLeasingSchema(db) {
       payload_json TEXT NOT NULL DEFAULT '{}',
       status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'synced')),
       synced_asset_id INTEGER DEFAULT NULL,
+      book_id TEXT NOT NULL DEFAULT 'default',
+      ledger_id INTEGER NOT NULL DEFAULT 1,
+      source_version INTEGER NOT NULL DEFAULT 0,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT NOT NULL DEFAULT '',
+      synced_at TEXT DEFAULT NULL,
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
     CREATE INDEX IF NOT EXISTS idx_lease_asset_sync_status ON lease_asset_sync_events(status, id);
@@ -1288,6 +1294,13 @@ function applyLeasingSchema(db) {
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
   `);
+  const syncCols = new Set(db.prepare('PRAGMA table_info(lease_asset_sync_events)').all().map((c) => c.name));
+  if (!syncCols.has('book_id')) db.exec("ALTER TABLE lease_asset_sync_events ADD COLUMN book_id TEXT NOT NULL DEFAULT 'default'");
+  if (!syncCols.has('ledger_id')) db.exec('ALTER TABLE lease_asset_sync_events ADD COLUMN ledger_id INTEGER NOT NULL DEFAULT 1');
+  if (!syncCols.has('source_version')) db.exec('ALTER TABLE lease_asset_sync_events ADD COLUMN source_version INTEGER NOT NULL DEFAULT 0');
+  if (!syncCols.has('attempts')) db.exec('ALTER TABLE lease_asset_sync_events ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0');
+  if (!syncCols.has('last_error')) db.exec("ALTER TABLE lease_asset_sync_events ADD COLUMN last_error TEXT NOT NULL DEFAULT ''");
+  if (!syncCols.has('synced_at')) db.exec('ALTER TABLE lease_asset_sync_events ADD COLUMN synced_at TEXT DEFAULT NULL');
 }
 
 export function ensureLeasingSchema(db) {

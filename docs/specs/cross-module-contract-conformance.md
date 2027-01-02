@@ -538,6 +538,13 @@ The twenty Leasing-owned Books event names now have explicit source-controlled v
 
 Schema artifacts and positive/negative tests are in `src/models/shared/books-ledger-event-schemas/leasing.js` and `test/contracts/events/leasing-ledger-event-schema-artifacts.test.js`. This publication does not change producer code, Posting Rules, accounting treatment, event delivery, or runtime validation.
 
+## Leasing-to-Assets ROU register contract — #1113
+
+- **Contract:** `POST /leasing/api/v1/assets-sync/dispatch` invokes the in-process tenant Assets service `syncRouAsset` for durable `lease_asset_sync_events` (`lease.activated`, `lease.modified`, `lease.terminated`).
+- **Identity/version:** The contract uses `source_system='entry.lease'` and `source_record_id='lease_contract:<contractId>'`. The source version comes from the lease accounting schedule version. The stable asset code is `asset_code='ROU-<contractId>'`. Book and ledger scope come from the lease contract.
+- **Receiver validation:** Assets enforces unique source identity and equal-version replay. It rejects stale versions and book/ledger scope mismatches. It requires an existing asset for modification or termination. It emits no `asset_events_outbox` rows.
+- **Recovery/evidence:** Leasing persists attempts, last_error, synced_asset_id and synced_at. Failed events remain pending for retry after lost response or restart. `test/integration/cross-module/leasing-rou-assets-production-sync.test.js` proves mounted activation, modification, termination, duplicate and lost-response replay, process restart and main `createApp` composition. It also proves missing-asset, stale-version and scope-mismatch failures with zero Assets emission records. Reconciliation assertions confirm one Assets asset keeps the lease source identity, ROU carrying amount, in-service date, useful life, source version and termination state. Dispatch creates no additional Leasing Books outbox rows and no Assets Books outbox rows.
+
 ## Leasing-to-Books posting boundary verification — #1178
 
 The Leasing-to-Books boundary now has fixed Books-owned posting handlers. They cover `LEASE_MODIFIED_OR_REMEASURED` (modification, CPI and AASB 121 FX variants), `LEASE_LIABILITY_RECLASSIFIED`, and `LEASE_CASUALTY_OR_TERMINATED`. The existing legacy `lease.*` and Novated opening/reversal handlers remain in place.
