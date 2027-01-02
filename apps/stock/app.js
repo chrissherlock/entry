@@ -7,6 +7,8 @@
  * postings (purchases, COGS, shrinkage) to Entry's authoritative ledger.
  */
 
+import { createModuleRouteAuthority } from '../../src/middleware/module-route-authority.js';
+import { MODULE_ROUTE_RULES } from './route-authority.js';
 import path from 'node:path';
 import { createModuleMutationAuditMiddleware } from '../../src/models/shared/module-audit-adapter.js';
 import { fileURLToPath } from 'node:url';
@@ -43,6 +45,7 @@ export function createStockApp({
   requirePermission,
   requireSubrole,
   requireAppAccess,
+  requireCapabilityNode = null,
   getLedgerId,
   resolveModuleGuid = null,
   fetchImpl = null,
@@ -226,6 +229,9 @@ export function createStockApp({
     resolveAudit,
     getLedgerId,
   }));
+  if (typeof requireCapabilityNode === 'function') {
+    router.use(createModuleRouteAuthority({ moduleKey: 'entry.stock', rules: MODULE_ROUTE_RULES, requireCapabilityNode }));
+  }
 
   mountStandardModuleEndpoints(router, {
     appKey: 'stock',

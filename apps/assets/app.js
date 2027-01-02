@@ -2,6 +2,8 @@
  * Entry.Assets Express Router (`apps/assets/app.js`).
  */
 
+import { createModuleRouteAuthority } from '../../src/middleware/module-route-authority.js';
+import { MODULE_ROUTE_RULES } from './route-authority.js';
 import path from 'node:path';
 import { createModuleMutationAuditMiddleware } from '../../src/models/shared/module-audit-adapter.js';
 import { resolveTrustedProducerModuleGuid } from '../../src/models/shared/producer-module-identity.js';
@@ -18,7 +20,7 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
 
-export function createAssetsApp({ express, dataDir, inMemory = false, resolveSystemSlug, requireAuth, requireAppAccess = null, requireSubrole = null, getLedgerId, resolveModuleGuid = (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: Boolean(req?.system?.erpGuid) }) } = {}) {
+export function createAssetsApp({ express, dataDir, inMemory = false, resolveSystemSlug, requireAuth, requireAppAccess = null, requireSubrole = null, requireCapabilityNode = null, getLedgerId, resolveModuleGuid = (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: Boolean(req?.system?.erpGuid) }) } = {}) {
   const router = express.Router();
   const dbCache = new Map();
 
@@ -73,6 +75,9 @@ export function createAssetsApp({ express, dataDir, inMemory = false, resolveSys
     moduleKey: 'entry.assets',
     getDb: (req) => getContext(req).assetsDb,
   }));
+  if (typeof requireCapabilityNode === 'function') {
+    router.use(createModuleRouteAuthority({ moduleKey: 'entry.assets', rules: MODULE_ROUTE_RULES, requireCapabilityNode }));
+  }
 
   router.get('/api/v1/assets', authMw, (req, res) => {
     try {

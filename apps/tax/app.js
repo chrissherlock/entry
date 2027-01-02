@@ -2,6 +2,8 @@
  * Entry.Tax Express Router (`apps/tax/app.js`).
  */
 
+import { createModuleRouteAuthority } from '../../src/middleware/module-route-authority.js';
+import { MODULE_ROUTE_RULES } from './route-authority.js';
 import path from 'node:path';
 import { createModuleMutationAuditMiddleware } from '../../src/models/shared/module-audit-adapter.js';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +19,7 @@ export function createTaxApp({
   inMemory = false,
   resolveSystemSlug,
   requireAuth,
-  requireAppAccess = null,
+  requireAppAccess = null, requireCapabilityNode = null,
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
@@ -63,6 +65,9 @@ export function createTaxApp({
     moduleKey: 'entry.tax',
     getDb: (req) => getContext(req).taxDb,
   }));
+  if (typeof requireCapabilityNode === 'function') {
+    router.use(createModuleRouteAuthority({ moduleKey: 'entry.tax', rules: MODULE_ROUTE_RULES, requireCapabilityNode }));
+  }
 
   router.get('/api/v1/periods', authMw, (req, res) => {
     try {

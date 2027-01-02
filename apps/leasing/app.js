@@ -10,6 +10,8 @@
  * posting exclusively to `Entry.Books` (`POST /api/v1/ledger-events`).
  */
 
+import { createModuleRouteAuthority } from '../../src/middleware/module-route-authority.js';
+import { MODULE_ROUTE_RULES } from './route-authority.js';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { createModuleMutationAuditMiddleware } from '../../src/models/shared/module-audit-adapter.js';
@@ -74,7 +76,7 @@ export function createLeasingRouter({
   inMemory = false,
   resolveSystemSlug = null,
   requireAuth = (_req, _res, next) => next(),
-  requireAppAccess = null,
+  requireAppAccess = null, requireCapabilityNode = null,
   verifyContextToken = null,
   resolveTenantErpGuid = null,
   resolveAudit = null,
@@ -420,6 +422,9 @@ export function createLeasingRouter({
     resolveAudit,
     getLedgerId,
   }));
+  if (typeof requireCapabilityNode === 'function') {
+    router.use(createModuleRouteAuthority({ moduleKey: 'entry.lease', rules: MODULE_ROUTE_RULES, requireCapabilityNode }));
+  }
 
   router.get('/api/v1/contracts', (req, res) => {
     const ctx = getLeasingContext(req);

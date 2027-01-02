@@ -8,6 +8,8 @@
  * authoritative ledger.
  */
 
+import { createModuleRouteAuthority } from '../../src/middleware/module-route-authority.js';
+import { MODULE_ROUTE_RULES } from './route-authority.js';
 import path from 'node:path';
 import { createModuleMutationAuditMiddleware } from '../../src/models/shared/module-audit-adapter.js';
 import { fileURLToPath } from 'node:url';
@@ -34,6 +36,7 @@ export function createPayrollApp({
   requireAuth,
   requirePermission,
   requireAppAccess,
+  requireCapabilityNode = null,
   getLedgerId,
   inMemory = false,
   requestTracing = null,
@@ -127,6 +130,9 @@ export function createPayrollApp({
     resolveAudit,
     getLedgerId,
   }));
+  if (typeof requireCapabilityNode === 'function') {
+    router.use(createModuleRouteAuthority({ moduleKey: 'entry.pay', rules: MODULE_ROUTE_RULES, requireCapabilityNode }));
+  }
 
   mountStandardModuleEndpoints(router, {
     appKey: 'payroll',
