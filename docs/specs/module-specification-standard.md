@@ -79,7 +79,7 @@ Every module specification **MUST** contain the following **16 sections in exact
 - **How the Module Fits Into Legal / Statutory Frameworks:** Accounting standards (e.g., AASB / IFRS, statutory record retention, audit trail immutability, tax reporting obligations).
 - **Per-Jurisdiction Behaviour Matrix:**
   - **Australia (`AU` — Primary Baseline):** Financial Year (`1 Jul – 30 Jun`), GST (`10%`, `GST_FREE`, `INPUT_TAXED`, `BAS_EXCL`), BAS reporting, STP/FBT/Superannuation where applicable, ATO record-keeping rules.
-  - **Other Jurisdictions (`NZ`, `UK`, `US`, `EU`, Generic):** How tax rates, fiscal year start months, statutory labels, currency formatting, and rounding rules parameterize or extend (badged `AS-BUILT` vs. `PLANNED`).
+  - **Other Jurisdictions (`NZ`, `UK`, `US`, `EU`, Generic):** How tax rates, fiscal year start months, statutory labels, currency formatting, and rounding rules parameterize or extend. Define the complete normative behaviour without implementation-status badges; record current support separately.
 
 ### Section 4 — Inputs, Outputs, Business Logic & State Machines
 - **Inputs & Outputs Table:** Every external/internal input (user forms, CSV/PDF/OCR imports, inbound events, scheduled jobs) and every output (journals, outbox events, reports, exports, audit records).
@@ -91,8 +91,8 @@ Every module specification **MUST** contain the following **16 sections in exact
 - **Period Locking, Concurrency & Cutover / Onboarding Calibration:** How fiscal period locks, opening-balance cutover (`/onboarding`), and SQLite transaction isolation protect data integrity.
 
 ### Section 5 — Accounting Processes & Posting Rules
-- **Source-Verified Posting Rules Table:** Inline Dr/Cr journal derivations for every accounting event/command produced or consumed by the module, including:
-  - Event/Command Name & Status Badge (`AS-BUILT` / `PARTIAL` / `PLANNED`)
+- **Normative Posting Rules Table:** Define the required Dr/Cr journal derivation for every in-scope accounting event/command, including:
+  - Event/Command Name (without implementation-status badges)
   - Triggering Business Process
   - Debit Account Role(s) & Formula
   - Credit Account Role(s) & Formula
@@ -131,8 +131,9 @@ Every module specification **MUST** contain the following **16 sections in exact
 - **How SoD Drives the UI/UX:** Exact UI behaviour for every control state — hidden tabs, disabled/omitted CTAs, "Submit for Approval" vs. "Post Directly" handoff mode, masked contra lines for restricted `access_tier` accounts, and self-approval error banners.
 
 ### Section 10 — REST API Surface & Functional Mapping
-- **Endpoint Inventory & Functional Mapping Table:** Every endpoint mounted by the module:
-  - `Method & Path | Functional Purpose | Auth & Required Permission/Duty | Idempotency | Request Shape | Response Shape (Status) | Error Codes | Status Badge`
+- **Normative Endpoint Contract Inventory:** Every required endpoint in the module's target contract, whether or not it is currently mounted:
+  - `Method & Path | Functional Purpose | Auth & Required Permission/Duty | Idempotency | Request Shape | Response Shape (HTTP Status) | Error Codes`
+  - Do not add implementation-status badges to normative endpoint contracts. Record actual mounted routes and conformance in a separate implementation audit.
 - **Shared Platform Middleware & Headers:** `X-Requested-With: fetch` CSRF guard, `Idempotency-Key` semantics, `X-Request-Id` / trace correlation (`ADR-0014`), `Cache-Control: no-store` on sensitive endpoints, and rate-limiting rules.
 
 ### Section 11 — Common Platform Functionality & Shared Infrastructure
