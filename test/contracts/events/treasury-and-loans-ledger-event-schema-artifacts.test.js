@@ -73,13 +73,13 @@ const validPayloads = {
 
 test('#1275 AC-01: Treasury and Loans publish sixteen immutable v1 registrations plus the v2 Loan modification contract', () => {
   const entries = Object.values(REGISTRATIONS);
-  assert.equal(entries.length, 17);
+  assert.equal(entries.length, 18);
   assert.deepEqual([...new Set(entries.map((entry) => entry.eventType))].sort(), Object.keys(validPayloads).sort());
   const pairs = new Set();
   const contractIds = new Set();
   const schemaIds = new Set();
   for (const entry of entries) {
-    assert.ok([1, 2].includes(entry.eventVersion));
+    assert.ok([1, 2, 3].includes(entry.eventVersion));
     assert.ok(SUPPORTED_LEDGER_EVENT_TYPES.includes(entry.eventType));
     assert.equal(entry.receiver.module, 'entry.books');
     assert.equal(entry.receiver.boundary, 'POST /api/v1/ledger-events');
@@ -87,7 +87,7 @@ test('#1275 AC-01: Treasury and Loans publish sixteen immutable v1 registrations
     assert.ok(['IMPLEMENTED', 'PARTIAL', 'DECLARED_ONLY'].includes(entry.implementationStatus));
     assert.equal(entry.schema.$id, entry.schemaId);
     assert.equal(entry.schemaArtifact.path, 'src/models/shared/books-ledger-event-schemas/treasury-and-loans.js');
-    const expectedExportKey = entry.eventVersion === 2 ? `${entry.eventType}_V2` : entry.eventType;
+    const expectedExportKey = entry.eventVersion > 1 ? `${entry.eventType}_V${entry.eventVersion}` : entry.eventType;
     assert.equal(entry.schemaArtifact.exportName, `TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS.${expectedExportKey}.schema`);
     assert.equal(entry.schemaSha256, digest(entry.schema), `${entry.eventType} digest mismatch`);
     assert.ok(Object.isFrozen(entry));

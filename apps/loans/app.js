@@ -480,7 +480,7 @@ export function createLoanApp({
     return res.status(500).json({ error: err?.message || 'Internal corporate loan error' });
   };
 
-  router.post('/api/v1/master-facilities', requireAuth, (req, res) => {
+  router.post('/api/v1/master-facilities', requireAuth, requirePermission('loan_audit.manage'), (req, res) => {
     try {
       const svc = createCorporateLoanService(getLoanContext(req).loanDb);
       const facility = svc.createMasterFacility(req.body ?? {}, { userId: req.user?.username || 'system' });
@@ -488,14 +488,14 @@ export function createLoanApp({
     } catch (err) { handleCorpErr(res, err); }
   });
 
-  router.get('/api/v1/master-facilities/:id', requireAuth, (req, res) => {
+  router.get('/api/v1/master-facilities/:id', requireAuth, requirePermission('loan_audit.manage'), (req, res) => {
     try {
       const svc = createCorporateLoanService(getLoanContext(req).loanDb);
       res.json({ facility: svc.getMasterFacility(req.params.id) });
     } catch (err) { handleCorpErr(res, err); }
   });
 
-  router.patch('/api/v1/master-facilities/:id/covenant-status', requireAuth, (req, res) => {
+  router.patch('/api/v1/master-facilities/:id/covenant-status', requireAuth, requirePermission('loan_audit.manage'), (req, res) => {
     try {
       const svc = createCorporateLoanService(getLoanContext(req).loanDb);
       const facility = svc.setFacilityCovenantStatus(req.params.id, req.body ?? {});
@@ -503,7 +503,7 @@ export function createLoanApp({
     } catch (err) { handleCorpErr(res, err); }
   });
 
-  router.post('/api/v1/master-facilities/:id/tranches', requireAuth, (req, res) => {
+  router.post('/api/v1/master-facilities/:id/tranches', requireAuth, requirePermission('loan_audit.manage'), (req, res) => {
     try {
       const svc = createCorporateLoanService(getLoanContext(req).loanDb);
       const result = svc.drawTranche(req.params.id, req.body ?? {}, { userId: req.user?.username || 'system' });
@@ -511,7 +511,7 @@ export function createLoanApp({
     } catch (err) { handleCorpErr(res, err); }
   });
 
-  router.post('/api/v1/master-facilities/:id/commitment-fee', requireAuth, (req, res) => {
+  router.post('/api/v1/master-facilities/:id/commitment-fee', requireAuth, requirePermission('loan_audit.manage'), (req, res) => {
     try {
       const svc = createCorporateLoanService(getLoanContext(req).loanDb);
       const result = svc.accrueUndrawnCommitmentFee(req.params.id, req.body ?? {});
@@ -519,7 +519,7 @@ export function createLoanApp({
     } catch (err) { handleCorpErr(res, err); }
   });
 
-  router.post('/api/v1/tranches/:id/repay', requireAuth, (req, res) => {
+  router.post('/api/v1/tranches/:id/repay', requireAuth, requirePermission('loan_audit.manage'), (req, res) => {
     try {
       const svc = createCorporateLoanService(getLoanContext(req).loanDb);
       res.json(svc.repayTranchePrincipal(req.params.id, req.body ?? {}));
@@ -533,7 +533,7 @@ export function createLoanApp({
         return res.status(400).json({ error: 'A stable Idempotency-Key header or operationKey of at least 6 characters is required.', code: 'IDEMPOTENCY_KEY_REQUIRED' });
       }
       const svc = createCorporateLoanService(getLoanContext(req).loanDb);
-      const result = svc.applyLoanModification(req.params.id, { ...(req.body ?? {}), operationKey: idem }, { userId: req.user?.username || 'system' });
+      const result = svc.applyLoanModification(req.params.id, { ...(req.body ?? {}), operationKey: idem }, { userId: req.user?.username || 'system', approvedBy: req.body?.approvedBy || null });
       res.status(201).json(result);
     } catch (err) { handleCorpErr(res, err); }
   });

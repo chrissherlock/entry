@@ -154,6 +154,12 @@ export function computeEffectiveInterestRateAnnual(netCarryingCents, scheduleRow
   return fixedPointToNumber(monthlyEirFixed * 12n, 6);
 }
 
+function addTwelveMonthsDate(dateStr) {
+  const [y, m, d] = String(dateStr).slice(0, 10).split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1 + 12, d));
+  return dt.toISOString().slice(0, 10);
+}
+
 export function createCorporateLoanService(db) {
   function getMasterFacility(facilityId) {
     const f = db.prepare('SELECT * FROM loan_master_facilities WHERE id = ?').get(Number(facilityId));
@@ -692,9 +698,16 @@ export function createCorporateLoanService(db) {
       emitOutbox = true,
       operationKey = null,
     } = {},
-    { userId = 'system' } = {}
+    { userId = 'system', approvedBy = null } = {}
   ) {
     const modType = String(modificationType || '').toUpperCase();
+    const cleanApprovedBy = String(approvedBy || '').trim();
+    if (!cleanApprovedBy) {
+      throw new CorporateLoanError('A distinct checker approval is required for Loan modifications and early repayments.', 403, 'LOAN_MODIFICATION_APPROVAL_REQUIRED');
+    }
+    if (cleanApprovedBy === String(userId || 'system').trim()) {
+      throw new CorporateLoanError('Self-approval is forbidden for Loan modifications and early repayments.', 403, 'LOAN_SELF_APPROVAL_FORBIDDEN');
+    }
     const allowed = ['EARLY_REPAYMENT_PARTIAL', 'EARLY_REPAYMENT_FULL', 'REFINANCING_MODIFICATION'];
     if (!allowed.includes(modType)) {
       throw new CorporateLoanError(`Invalid modificationType "${modificationType}".`, 400);
@@ -766,6 +779,25 @@ export function createCorporateLoanService(db) {
       const remainingUnamortFee = Math.max(0, tr.establishment_fee_cents - pastFeeAmort);
       const oldCarryingValueCents = Math.max(0, carryingPrincipal - remainingUnamortFee);
       const nextPeriodNo = lastHist ? Number(lastHist.period_no) + 1 : 1;
+      const horizonDate = addTwelveMonthsDate(cleanEff);
+      const hasPreWaiver = fac.covenantWaiverDate && String(fac.covenantWaiverDate).slice(0, 10) <= cleanEff;
+      const forcedCurrentByBreach = Boolean(fac.covenantBreachActive) && !hasPreWaiver;
+      let oldCurrentCents = 0;
+      if (forcedCurrentByBreach) {
+        oldCurrentCents = oldCarryingValueCents;
+      } else {
+        let next12Prin = 0;
+        let next12Fee = 0;
+        for (const r of activeSched) {
+          const pd = String(r.period_date).slice(0, 10);
+          if (pd > cleanEff && pd <= horizonDate) {
+            next12Prin += Number(r.principal_repayment_cents || 0);
+            next12Fee += Number(r.fee_amortization_cents || 0);
+          }
+        }
+        oldCurrentCents = Math.min(oldCarryingValueCents, Math.max(0, next12Prin - next12Fee));
+      }
+      const oldNonCurrentCents = oldCarryingValueCents - oldCurrentCents;
 
       const maxVer = Number(
         db.prepare('SELECT COALESCE(MAX(schedule_version), 0) AS mv FROM loan_tranche_schedules WHERE tranche_id = ?').get(tr.id)?.mv || 0
@@ -893,27 +925,59 @@ export function createCorporateLoanService(db) {
       let liabilityDerecognisedCents = 0;
       let liabilityRecognisedCents = 0;
       let settlementConsiderationCents = 0;
+      let derecognisedCurrentCents = 0;
+      let derecognisedNonCurrentCents = 0;
+      let recognisedCurrentCents = 0;
+      let recognisedNonCurrentCents = 0;
+      let next12Principal = 0;
+      let next12FeeAmort = 0;
+      for (const r of prospective) {
+        const pd = String(r.periodDate).slice(0, 10);
+        if (pd > cleanEff && pd <= horizonDate) {
+          next12Principal += Number(r.principalRepaymentCents || 0);
+          next12FeeAmort += Number(r.feeAmortizationCents || 0);
+        }
+      }
       if (modType === 'EARLY_REPAYMENT_FULL') {
         liabilityDerecognisedCents = oldCarryingValueCents;
+        derecognisedCurrentCents = oldCurrentCents;
+        derecognisedNonCurrentCents = oldNonCurrentCents;
         settlementConsiderationCents = carryingPrincipal + cleanBreak;
       } else if (modType === 'EARLY_REPAYMENT_PARTIAL') {
         const payoff = Math.round(Number(payoffPrincipalCents || 0));
         liabilityDerecognisedCents = payoff - feeWriteoffCents;
+        derecognisedCurrentCents = Math.min(liabilityDerecognisedCents, oldCurrentCents);
+        derecognisedNonCurrentCents = liabilityDerecognisedCents - derecognisedCurrentCents;
         settlementConsiderationCents = payoff + cleanBreak;
+        const newCarrying = Math.max(0, (carryingPrincipal - payoff) - (remainingUnamortFee - feeWriteoffCents));
+        const currentFromRows = Math.min(newCarrying, Math.max(0, next12Principal - next12FeeAmort));
+        liabilityRecognisedCents = newCarrying;
+        recognisedCurrentCents = currentFromRows;
+        recognisedNonCurrentCents = newCarrying - currentFromRows;
       } else if (isSubstantial) {
         liabilityDerecognisedCents = oldCarryingValueCents;
+        derecognisedCurrentCents = oldCurrentCents;
+        derecognisedNonCurrentCents = oldNonCurrentCents;
         liabilityRecognisedCents = carryingPrincipal;
+        const currentFromRows = Math.min(carryingPrincipal, Math.max(0, next12Principal - next12FeeAmort));
+        recognisedCurrentCents = currentFromRows;
+        recognisedNonCurrentCents = carryingPrincipal - currentFromRows;
         settlementConsiderationCents = cleanModFee;
       } else {
         liabilityDerecognisedCents = oldCarryingValueCents;
+        derecognisedCurrentCents = oldCurrentCents;
+        derecognisedNonCurrentCents = oldNonCurrentCents;
         liabilityRecognisedCents = newPvAtOrigEirCents;
+        const currentFromRows = Math.min(newPvAtOrigEirCents, Math.max(0, next12Principal - next12FeeAmort));
+        recognisedCurrentCents = currentFromRows;
+        recognisedNonCurrentCents = newPvAtOrigEirCents - currentFromRows;
       }
 
       let outboxEvent = null;
       if (emitOutbox) {
         outboxEvent = enqueueLoanOutboxEvent(db, {
           eventType: 'LOAN_MODIFIED_OR_EXTINGUISHED',
-          eventVersion: 2,
+          eventVersion: 3,
           facilityId: fac.id,
           entityId: fac.entityId,
           ledgerId: fac.ledgerId,
@@ -938,6 +1002,10 @@ export function createCorporateLoanService(db) {
             breakCostCents: cleanBreak,
             feeWriteoffCents,
             modificationFeeCents: cleanModFee,
+            derecognisedCurrentCents,
+            derecognisedNonCurrentCents,
+            recognisedCurrentCents,
+            recognisedNonCurrentCents,
           },
         });
       }
@@ -965,7 +1033,7 @@ export function createCorporateLoanService(db) {
           feeWriteoffCents,
           pnlGainLossCents,
           String(reason || ''),
-          String(userId),
+          cleanApprovedBy,
           opKey,
           outboxEvent?.outboxEventId || outboxEvent?.id || null
         );

@@ -2223,8 +2223,9 @@ export function createLedgerEventsService(db, ledger) {
   }
 
   function buildLoanModificationLines(ledgerId, payload = {}, context = {}) {
-    if (Number(context.eventVersion || 1) !== 2) {
-      throw loanPostingError('LOAN_MODIFIED_OR_EXTINGUISHED requires the explicit version 2 business-facts contract.', 'LOAN_MODIFICATION_V2_REQUIRED');
+    const version = Number(context.eventVersion || 1);
+    if (version !== 2 && version !== 3) {
+      throw loanPostingError('LOAN_MODIFIED_OR_EXTINGUISHED requires the explicit version 2 or version 3 business-facts contract.', 'LOAN_MODIFICATION_V2_REQUIRED');
     }
     const derecognised = readLoanCents(payload.liabilityDerecognisedCents, 'liabilityDerecognisedCents');
     const recognised = readLoanCents(payload.liabilityRecognisedCents, 'liabilityRecognisedCents');
@@ -2237,13 +2238,36 @@ export function createLedgerEventsService(db, ledger) {
     if (derecognised + recognised + settlement === 0) {
       throw loanPostingError('Modification event has no accounting effect.', 'LOAN_MODIFICATION_NO_JOURNAL_IMPACT');
     }
-    const liability = resolveLoanRoleAccount(ledgerId, 'loan.borrowings_current', context);
-    const lines = [];
-    if (derecognised > 0) {
-      lines.push({ accountId: liability.accountId, debit: formatCentsToDecimal(derecognised), credit: '0' });
+    const currentRole = resolveLoanRoleAccount(ledgerId, 'loan.borrowings_current', context);
+    const nonCurrentRole = version === 3
+      ? resolveLoanRoleAccount(ledgerId, 'loan.borrowings_non_current', context)
+      : null;
+    if (nonCurrentRole && nonCurrentRole.accountId === currentRole.accountId) {
+      throw loanPostingError('Current and non-current Loan borrowing roles must resolve to different accounts.', 'LOAN_MODIFICATION_IDENTICAL_ACCOUNTS');
     }
-    if (recognised > 0) {
-      lines.push({ accountId: liability.accountId, debit: '0', credit: formatCentsToDecimal(recognised) });
+    const lines = [];
+    if (version === 3) {
+      const derecognisedCurrent = readLoanCents(payload.derecognisedCurrentCents, 'derecognisedCurrentCents');
+      const derecognisedNonCurrent = readLoanCents(payload.derecognisedNonCurrentCents, 'derecognisedNonCurrentCents');
+      const recognisedCurrent = readLoanCents(payload.recognisedCurrentCents, 'recognisedCurrentCents');
+      const recognisedNonCurrent = readLoanCents(payload.recognisedNonCurrentCents, 'recognisedNonCurrentCents');
+      if (derecognisedCurrent + derecognisedNonCurrent !== derecognised) {
+        throw loanPostingError('Derecognised maturity amounts must equal liabilityDerecognisedCents.', 'LOAN_MODIFICATION_MATURITY_MISMATCH');
+      }
+      if (recognisedCurrent + recognisedNonCurrent !== recognised) {
+        throw loanPostingError('Recognised maturity amounts must equal liabilityRecognisedCents.', 'LOAN_MODIFICATION_MATURITY_MISMATCH');
+      }
+      if (derecognisedCurrent > 0) lines.push({ accountId: currentRole.accountId, debit: formatCentsToDecimal(derecognisedCurrent), credit: '0' });
+      if (derecognisedNonCurrent > 0) lines.push({ accountId: nonCurrentRole.accountId, debit: formatCentsToDecimal(derecognisedNonCurrent), credit: '0' });
+      if (recognisedCurrent > 0) lines.push({ accountId: currentRole.accountId, debit: '0', credit: formatCentsToDecimal(recognisedCurrent) });
+      if (recognisedNonCurrent > 0) lines.push({ accountId: nonCurrentRole.accountId, debit: '0', credit: formatCentsToDecimal(recognisedNonCurrent) });
+    } else {
+      if (derecognised > 0) {
+        lines.push({ accountId: currentRole.accountId, debit: formatCentsToDecimal(derecognised), credit: '0' });
+      }
+      if (recognised > 0) {
+        lines.push({ accountId: currentRole.accountId, debit: '0', credit: formatCentsToDecimal(recognised) });
+      }
     }
     if (settlement > 0) {
       const cashAcc = resolveLoanPostingAccount(ledgerId, ['asset'], /operating cash|settlement cash|loan.*cash/i, /cash|bank|checking/i, 'Loan Settlement Cash');

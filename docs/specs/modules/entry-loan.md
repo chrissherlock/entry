@@ -462,12 +462,13 @@ The Books receiver's immutable v1 payload artifacts for Loans are published in `
 | `LOAN_REPAYMENT_POSTED` | PARTIAL | Total amount with principal/interest split |
 | `LOAN_INTEREST_ADJUSTED` | DECLARED_ONLY | No verified producer; receiver-observed open-object boundary only |
 | `LOAN_LIABILITY_RECLASSIFIED` | PARTIAL | Reclassification totals and existing `journalLinesSpec[]` descriptors (producer facts, not journal authority) |
-| `LOAN_MODIFIED_OR_EXTINGUISHED` | PARTIAL | Tranche modification/extinguishment and valuation facts |
+| `LOAN_MODIFIED_OR_EXTINGUISHED` | IMPLEMENTED | Tranche modification/extinguishment and maturity-split valuation facts |
 
 ## Loan accounting event contract (#1112)
 
 - `LOAN_LIABILITY_RECLASSIFIED` uses immutable schema version 1. Books resolves `loan.borrowings_current` and `loan.borrowings_non_current` for the ledger and entity scope. Books ignores producer `journalLinesSpec`. The journal debits non-current and credits current. Books applies `autoReverseDate` as an auto-reversal entry.
-- `LOAN_MODIFIED_OR_EXTINGUISHED` uses immutable schema version 2 with explicit carrying, derecognition, recognition, settlement and gain or loss cents. Books validates the accounting equation and rejects version 1 with `LOAN_MODIFICATION_V2_REQUIRED`.
+- `LOAN_MODIFIED_OR_EXTINGUISHED` uses immutable schema version 3 with explicit carrying, derecognition, recognition, settlement and gain or loss cents plus current and non-current maturity splits. Books posts to both admitted borrowing roles and validates the accounting equation. Version 2 remains a legacy compatibility contract; version 1 is rejected.
+- Material Loan modifications and early repayments require a distinct checker approval. Self-approval is rejected with `LOAN_SELF_APPROVAL_FORBIDDEN` unless an explicitly governed single-owner exception is implemented.
 - Producer routes require a stable `Idempotency-Key`. Operation rows and the outbox enforce same-key replay and changed-payload rejection. The outbox persists an event version and canonical payload fingerprint.
 - Control-balance output includes `LOAN_PRINCIPAL_CURRENT` and `LOAN_PRINCIPAL_NON_CURRENT` in addition to total `LOAN_PRINCIPAL`.
 
@@ -478,6 +479,6 @@ The Books receiver's immutable v1 payload artifacts for Loans are published in `
 - `AC-03`: `test/unit/modules/loans/loan-audit-engine.test.js` covers offsets, caps, rate changes, leap years, cutoff and statement classifications; `test/unit/modules/loans/loan-interest-audit-engine.test.js` covers micro-cent accrual, rounding and 30/360 day rules.
 - `AC-04`: `test/unit/modules/loans/loan-audit-engine.test.js` covers variance classification; `test/integration/modules/loans/loan-audit-service.test.js` covers statement reconciliation and durable correction history.
 - `AC-05`: `test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js` covers opening and accrual dispatch; `test/integration/modules/loans/loan-outbox-reconciliation.test.js` covers outbox lifecycle; `test/integration/cross-module/loan-books-posting-contract.test.js` covers reclassification, modification and extinguishment.
-- `AC-06`: `test/integration/modules/loans/loan-remediation-tier1.test.js` covers below-threshold and substantial modification, gain/loss, fee write-off and persist evidence; `test/integration/cross-module/loan-books-posting-contract.test.js` covers v2 accounting facts and replay conflicts.
+- `AC-06`: `test/integration/modules/loans/loan-remediation-tier1.test.js` covers below-threshold and substantial modification, gain/loss, fee write-off, approval boundaries and persisted evidence; `test/integration/cross-module/loan-books-posting-contract.test.js` covers v3 maturity-split accounting facts and replay conflicts.
 - `AC-07`: `test/integration/modules/loans/loan-remediation-tier1.test.js` covers AASB 7 maturity buckets, AASB 107 roll-forward, net debt and payoff; `test/unit/modules/loans/loan-interest-audit-engine.test.js` covers transfer impact and repayment strategy simulation.
 - `AC-08`: `test/integration/modules/loans/loan-boundary-scope-and-treasury-api.test.js` and `test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js` cover scoped controls and API-only Treasury and Books boundaries.
