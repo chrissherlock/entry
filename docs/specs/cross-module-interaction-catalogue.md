@@ -3127,3 +3127,7 @@ Outbound webhook destinations now enforce the approved policy at subscription cr
 ## Messaging architecture authority
 
 Asynchronous delivery guarantees and deployment-profile decisions are governed by [Cross-Module Messaging Architecture](cross-module-messaging-architecture.md) and [ADR-0040](../adr/0040-broker-independent-messaging-architecture.md). Interaction semantics and ownership in this catalogue remain authoritative.
+
+## Business action lineage and report contract (#1127)
+
+Business Action IDs, module evidence publication, audit-record resolution and the read-only end-to-end report contract are defined in [Business Action Lineage and Reporting](business-action-lineage-and-reporting.md) and [ADR-0041](../adr/0041-business-action-lineage-registry-and-report.md). This supplements interaction records without changing module ownership.

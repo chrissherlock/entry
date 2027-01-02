@@ -14,8 +14,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createSystemLogger, generateRequestId, stripFilePathsFromText } from './middleware/logger.js';
-import { normalizeHttpError } from '../packages/shared-runtime/index.js';
+import { normalizeHttpError, runWithBusinessActionId } from '../packages/shared-runtime/index.js';
 import { createRequestTracing } from './middleware/request-tracing.js';
+import { ensureBusinessActionSchema, createBusinessAction, getBusinessAction, registerBusinessActionEvidence, resolveBusinessActionIdFromAuditRecord, buildBusinessActionReport, viewerCanViewActionReport, ACTION_REPORT_PERMISSION, BUSINESS_ACTION_MODULE_CAPABILITIES } from './models/shared/business-action-lineage.js';
 import {
   EXTERNAL_SUPPORT_REDACTION_PROFILE,
   EXTERNAL_SUPPORT_POLICY_VERSION,
@@ -870,6 +871,107 @@ export function createApp(dbOrCatalog, options = {}) {
     next();
   }
 
+  function resolveBusinessActionDb(req) {
+    return req?.ctx?.erpStore?.db || ctxStore.getStore()?.erpStore?.db || fallbackCtx?.erpStore?.db || null;
+  }
+  function businessActionModuleForPath(path) {
+    const p = String(path || '');
+    const map = [
+      ['/payables/', 'entry.books.ap'], ['/receivables/', 'entry.books.ar'], ['/treasury/', 'entry.treasury'],
+      ['/loans/', 'entry.loan'], ['/leasing/', 'entry.lease'], ['/leases/', 'entry.lease'],
+      ['/payroll/', 'entry.pay'], ['/stock/', 'entry.stock'], ['/tax/', 'entry.tax'],
+      ['/assets/', 'entry.assets'], ['/projects/', 'entry.projects'], ['/investments/', 'entry.investments'],
+    ];
+    for (const [prefix, mod] of map) if (p.startsWith(prefix)) return mod;
+    if (p.startsWith('/api/v1/catalog/')) return 'platform';
+    return 'entry.books';
+  }
+  function businessActionResponseNumbers(body) {
+    let eventId = null; let journalEntryId = null;
+    const visit = (value) => {
+      if (!value || typeof value !== 'object') return;
+      if (!eventId && Number.isSafeInteger(Number(value.eventId)) && Number(value.eventId) > 0) eventId = Number(value.eventId);
+      if (!journalEntryId && Number.isSafeInteger(Number(value.journalEntryId)) && Number(value.journalEntryId) > 0) journalEntryId = Number(value.journalEntryId);
+      for (const v of Object.values(value)) if (v && typeof v === 'object') visit(v);
+    };
+    visit(body);
+    return { eventId, journalEntryId };
+  }
+  function withBusinessActionContext(req, next) {
+    if (req._businessActionContextApplied) return next();
+    req._businessActionContextApplied = true;
+    const method = String(req.method || '').toUpperCase();
+    const path = String(req.path || req.originalUrl || '').split('?')[0];
+    if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) || !path.startsWith('/api/v1/') || path.startsWith('/api/v1/auth/')) {
+      return next();
+    }
+    const registryDb = resolveBusinessActionDb(req);
+    if (!registryDb) return next();
+    let action = null;
+    try {
+      ensureBusinessActionSchema(registryDb);
+      const suppliedId = String(req.headers['x-business-action-id'] || '').trim();
+      if (suppliedId) action = getBusinessAction(registryDb, suppliedId);
+      if (!action) {
+        const moduleKey = businessActionModuleForPath(path);
+        const created = createBusinessAction(registryDb, {
+          actionKey: `${method} ${path}`,
+          title: `${method} ${path}`,
+          initiatingModule: moduleKey,
+          initiatingPrincipal: {
+            id: req.user?.id ?? req.user?.username ?? 'unknown',
+            type: req.user?.isIntegration ? 'integration' : 'human',
+            label: req.user?.formattedName || req.user?.displayName || req.user?.username || 'User',
+          },
+          tenantId: req.identityContext?.tenantErpGuid || req.system?.erpGuid || req.system?.slug || 'default',
+          entityId: req.system?.slug || 'default',
+          ledgerId: (() => { try { return getLedgerId(req); } catch { return null; } })(),
+        });
+        action = created.action;
+      }
+      req.businessActionId = action.businessActionId;
+      req.businessActionRootId = action.rootBusinessActionId;
+      req._businessActionDb = registryDb;
+      res.setHeader('X-Business-Action-Id', action.businessActionId);
+    } catch {
+      return next();
+    }
+    const originalJson = res.json.bind(res);
+    let capturedBody = null;
+    res.json = (body) => { capturedBody = body; return originalJson(body); };
+    res.on('finish', () => {
+      try {
+        const status = Number(res.statusCode || 200);
+        const outcome = status >= 500 ? 'failed' : status >= 400 ? 'rejected' : 'success';
+        const moduleKey = businessActionModuleForPath(path);
+        const { eventId, journalEntryId } = businessActionResponseNumbers(capturedBody);
+        registerBusinessActionEvidence(registryDb, {
+          businessActionId: action.businessActionId,
+          moduleKey,
+          evidenceType: eventId || journalEntryId ? 'ledger_posting' : (path.includes('outbox') ? 'delivery_attempt' : 'http_request'),
+          category: eventId || journalEntryId ? 'financial.posting' : 'integration.delivery',
+          action: `${moduleKey}.${method.toLowerCase()}.${path.replace(/^\/+/, '').replace(/\//g, '.')}`,
+          outcome,
+          occurredAt: new Date().toISOString(),
+          actor: {
+            id: req.user?.id ?? req.user?.username ?? 'unknown',
+            type: req.user?.isIntegration ? 'integration' : 'human',
+            label: req.user?.formattedName || req.user?.displayName || req.user?.username || 'User',
+          },
+          summary: `${method} ${path} returned HTTP ${status}`,
+          sourceRecordRef: `http:${method}:${path}`,
+          sourceAuditRef: eventId ? `ledger_events_inbox:${eventId}` : null,
+          sourceEventRef: eventId ? `ledger_events_inbox:${eventId}` : null,
+          booksEventId: eventId,
+          booksJournalEntryId: journalEntryId,
+          requiredCapability: BUSINESS_ACTION_MODULE_CAPABILITIES[moduleKey] || null,
+          metadata: { httpMethod: method, path, statusCode: status },
+        });
+      } catch { /* report registry evidence is supplementary */ }
+    });
+    return runWithBusinessActionId(action.businessActionId, next);
+  }
+
   function requireAuth(req, res, next) {
     // Catalog Admin authentication is a separate authority plane. Its req.catalogUser
     // must never be promoted into a tenant ERP/Core principal.
@@ -983,7 +1085,7 @@ export function createApp(dbOrCatalog, options = {}) {
     if (req.sessionMode === 'token') {
       requestTracing.setContext({ actorId: req.user.id ?? req.user.userId ?? null, duty: req.user.activeDuty ?? req.user.duty ?? null });
       requestTracing.record('auth.request.authorized', { sessionMode: 'token' });
-      next();
+      withBusinessActionContext(req, next);
       return;
     }
     if (isMultiDb) {
@@ -994,7 +1096,7 @@ export function createApp(dbOrCatalog, options = {}) {
         duty: req.user.activeDuty ?? req.user.duty ?? null,
       });
       requestTracing.record('auth.request.authorized', { sessionMode: req.sessionMode || 'system' });
-      next();
+      withBusinessActionContext(req, next);
       return;
     }
     requestTracing.setContext({
@@ -1002,7 +1104,7 @@ export function createApp(dbOrCatalog, options = {}) {
       actorId: req.user.id ?? req.user.userId ?? null, duty: req.user.activeDuty ?? req.user.duty ?? null,
     });
     requestTracing.record('auth.request.authorized', { sessionMode: req.sessionMode || 'session' });
-    next();
+    return withBusinessActionContext(req, next);
   }
 
   function requirePermission(permission) {
@@ -2386,6 +2488,55 @@ export function createApp(dbOrCatalog, options = {}) {
       interModulePickers: INTER_MODULE_REFERENCE_PICKERS,
       requestId: req.requestId || '',
     });
+  });
+
+  function actionReportViewer(req) {
+    const resolved = resolveRequestCapabilities(req) || {};
+    const permissions = [];
+    if (actorHasPermission(req.user, 'audit.view')) permissions.push('audit.view');
+    if (actorHasPermission(req.user, ACTION_REPORT_PERMISSION)) permissions.push(ACTION_REPORT_PERMISSION);
+    if (Array.isArray(req.user?.permissions)) permissions.push(...req.user.permissions);
+    return {
+      id: req.user?.id ?? req.user?.username ?? null,
+      label: req.user?.formattedName || req.user?.displayName || req.user?.username || 'User',
+      username: req.user?.username || '',
+      permissions: [...new Set(permissions)],
+      capabilities: resolved.capabilities || [],
+      accessTiers: resolved.accessTiers || ['general'],
+      isAdmin: req.user?.role === 'admin' || req.user?.isAdmin === true,
+    };
+  }
+  function requireActionReportAccess(req, res, next) {
+    const viewer = actionReportViewer(req);
+    if (!viewerCanViewActionReport(viewer)) {
+      return res.status(403).json({ error: 'Action report permission is required.', code: 'ACTION_REPORT_FORBIDDEN' });
+    }
+    req.actionReportViewer = viewer;
+    return next();
+  }
+  app.get('/api/v1/business-actions/:businessActionId/report', requireAuth, requireActionReportAccess, (req, res) => {
+    try {
+      const db = resolveBusinessActionDb(req);
+      if (!db) return res.status(503).json({ error: 'Business action registry is unavailable.', code: 'BUSINESS_ACTION_REGISTRY_UNAVAILABLE' });
+      const report = buildBusinessActionReport(db, req.params.businessActionId, { viewer: req.actionReportViewer });
+      return res.json({ report });
+    } catch (err) {
+      return res.status(Number.isInteger(err?.status) ? err.status : 500).json({ error: err?.message || 'Report generation failed.', code: err?.code });
+    }
+  });
+  app.get('/api/v1/audit-records/action-report', requireAuth, requireActionReportAccess, (req, res) => {
+    try {
+      const db = resolveBusinessActionDb(req);
+      if (!db) return res.status(503).json({ error: 'Business action registry is unavailable.', code: 'BUSINESS_ACTION_REGISTRY_UNAVAILABLE' });
+      const ref = String(req.query.auditRecordId || req.query.auditRecordRef || '').trim();
+      if (!ref) return res.status(400).json({ error: 'auditRecordId is required.', code: 'AUDIT_RECORD_REF_REQUIRED' });
+      const resolved = resolveBusinessActionIdFromAuditRecord(db, ref);
+      if (!resolved) return res.status(404).json({ error: 'No business action is linked to this audit record.', code: 'NO_BUSINESS_ACTION_LINKED' });
+      const report = buildBusinessActionReport(db, resolved.rootBusinessActionId, { viewer: req.actionReportViewer });
+      return res.json({ report });
+    } catch (err) {
+      return res.status(Number.isInteger(err?.status) ? err.status : 500).json({ error: err?.message || 'Report generation failed.', code: err?.code });
+    }
   });
 
   app.get('/api/v1/erp/audit-logs', requireAuth, requireErpAdminDuty, (req, res) => {

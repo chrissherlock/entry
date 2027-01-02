@@ -455,6 +455,9 @@ export function renderV2AuditTrail(container) {
                   </span>
                 </summary>
                 <div class="entry-audit-body">
+                  <div style="margin-bottom:8px;">
+                    <button type="button" class="v2-btn v2-btn--secondary" data-action-report-record="${esc(item.log.details?.auditRecordId || `audit_logs:${item.log.id}`)}" data-action-report-id="${esc(item.log.details?.businessActionId || '')}">View action report</button>
+                  </div>
                   ${sodBannerHtml}
                   ${diffTableHtml}
                   <dl class="entry-wf-dl">
@@ -536,6 +539,7 @@ export function renderV2AuditTrail(container) {
       ${state.error ? `<div class="entry-control-evidence entry-control-evidence--warning" role="alert">${esc(state.error)}</div>` : ''}
 
       <p class="v2-muted" style="margin:0;font-size:var(--text-xs);">Showing <strong>${filtered.length}</strong> of ${enriched.length} audit events. Click any row to inspect field-level changes, governance posture, and raw JSON.</p>
+      <div id="v2-action-report-host" aria-live="polite"></div>
       ${rowsHtml}
     </div>`;
 
@@ -565,6 +569,55 @@ export function renderV2AuditTrail(container) {
     container.querySelector('#v2-audit-refresh')?.addEventListener('click', loadLogs);
     container.querySelector('#v2-audit-export')?.addEventListener('click', () => exportCsv(filtered));
   }
+
+  function renderActionReport(report) {
+    const host = container.querySelector('#v2-action-report-host');
+    if (!host || !report) return;
+    const timelineHtml = (report.timeline || []).map((step) => `<li><strong>${esc(step.occurredAt)}</strong> · ${esc(step.moduleKey)} · ${esc(step.explanation)} <span class="v2-muted">(${esc(step.outcome)})</span></li>`).join('');
+    const modulesHtml = (report.moduleImpacts || []).map((m) => `<li><strong>${esc(m.moduleKey)}</strong>: ${esc((m.changes || []).join('; '))}</li>`).join('');
+    const journalsHtml = (report.financialImpact?.journals || []).map((j) => `<li>Journal #${esc(j.journalEntryId)} · event #${esc(j.booksEventId ?? '—')} · ${esc(j.summary)}</li>`).join('');
+    const exceptionsHtml = (report.exceptionsAndOutstanding || []).map((e) => `<li>${esc(e.moduleKey)} · ${esc(e.action)} · ${esc(e.outcome)} — ${esc(e.summary || '')}</li>`).join('');
+    host.innerHTML = `<section class="v2-card" style="padding:16px;margin:12px 0;border:1px solid var(--border-default);border-radius:8px;">
+      <div style="display:flex;justify-content:space-between;gap:12px;align-items:start;">
+        <div><h3 style="margin:0;">${esc(report.heading?.title || 'Business action report')}</h3>
+          <p class="v2-mono" style="margin:4px 0;">${esc(report.businessActionId)} · ${esc(report.heading?.outcome || '')}</p></div>
+        <button type="button" class="v2-btn v2-btn--ghost" data-action-report-close>Close</button>
+      </div>
+      <p><strong>Summary:</strong> ${esc(report.summary?.plainLanguage || '')}</p>
+      <p><strong>Initiated by:</strong> ${esc(report.initiatedBy?.principal?.label || 'Unknown')} at ${esc(report.initiatedBy?.initiatedAt || '')}</p>
+      <p><strong>Completeness:</strong> ${esc(report.completeness?.status || '')} — ${esc(report.completeness?.notice || '')}</p>
+      ${timelineHtml ? `<h4>What happened</h4><ol>${timelineHtml}</ol>` : '<p class="v2-muted">No visible timeline evidence.</p>'}
+      ${modulesHtml ? `<h4>Module impact</h4><ul>${modulesHtml}</ul>` : ''}
+      ${journalsHtml ? `<h4>Books and financial impact</h4><ul>${journalsHtml}</ul>` : ''}
+      ${exceptionsHtml ? `<h4>Exceptions and outstanding work</h4><ul>${exceptionsHtml}</ul>` : ''}
+    </section>`;
+    host.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  container.addEventListener('click', async (event) => {
+    const closeBtn = event.target.closest?.('[data-action-report-close]');
+    if (closeBtn) {
+      const host = container.querySelector('#v2-action-report-host');
+      if (host) host.innerHTML = '';
+      return;
+    }
+    const btn = event.target.closest?.('[data-action-report-id], [data-action-report-record]');
+    if (!btn) return;
+    const businessActionId = btn.getAttribute('data-action-report-id');
+    const recordRef = btn.getAttribute('data-action-report-record');
+    try {
+      const url = businessActionId
+        ? `/api/v1/business-actions/${encodeURIComponent(businessActionId)}/report`
+        : `/api/v1/audit-records/action-report?auditRecordId=${encodeURIComponent(recordRef || '')}`;
+      const res = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `Could not load action report (HTTP ${res.status}).`);
+      renderActionReport(body.report);
+    } catch (err) {
+      const host = container.querySelector('#v2-action-report-host');
+      if (host) host.innerHTML = `<div class="entry-control-evidence entry-control-evidence--warning" role="alert">${esc(err.message || 'Could not load action report.')}</div>`;
+    }
+  });
 
   loadLogs();
 }

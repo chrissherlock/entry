@@ -521,3 +521,7 @@ All 11 satellite module routers now invoke module-owned route-authority policies
 ### Messaging transport security boundary (ADR-0040)
 
 Broker-independent messaging contracts and conditional broker decisions are recorded in [Cross-Module Messaging Architecture](cross-module-messaging-architecture.md) and [ADR-0040](../adr/0040-broker-independent-messaging-architecture.md). Transport never grants authority. Closed security and provenance contracts continue to apply for every transport.
+
+### Business action lineage and report security (#1127, 2027-01-02)
+
+Durable Business Action IDs and the read-only action-report engine are defined in [Business Action Lineage and Reporting](business-action-lineage-and-reporting.md) and [ADR-0041](../adr/0041-business-action-lineage-registry-and-report.md). Report access requires action-report permission. Every evidence pointer is filtered independently by module read capability and access tier without granting authority.

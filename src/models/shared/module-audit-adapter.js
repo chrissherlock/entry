@@ -14,6 +14,7 @@
  */
 
 import crypto from 'node:crypto';
+import { registerBusinessActionEvidence } from './business-action-lineage.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -624,6 +625,24 @@ export function createModuleMutationAuditMiddleware({
             details: { httpMethod: req.method, path: routePath, statusCode: status },
           });
           auditRef = recorded.event.auditRecordId;
+          if (auditRef && req.businessActionId && req._businessActionDb) {
+            try {
+              registerBusinessActionEvidence(req._businessActionDb, {
+                businessActionId: req.businessActionId,
+                moduleKey,
+                evidenceType: 'module_audit',
+                category: routePath.includes('outbox') ? 'integration.delivery' : 'operational.mutation',
+                action,
+                outcome,
+                occurredAt: new Date().toISOString(),
+                actor: identities.initiatingPrincipal,
+                summary: `${req.method} ${routePath} returned ${status}`,
+                sourceRecordRef: `${moduleKey}:${routePath}`,
+                sourceAuditRef: auditRef,
+                metadata: { httpMethod: req.method, path: routePath, statusCode: status },
+              });
+            } catch { /* report registry is supplementary; business audit remains authoritative */ }
+          }
         }
 
         const tenantAudit = typeof resolveAudit === 'function' ? resolveAudit(req) : null;
@@ -635,7 +654,7 @@ export function createModuleMutationAuditMiddleware({
             targetId: auditRef || routePath,
             targetLabel: `${req.method} ${routePath}`,
             governanceMode,
-            details: { moduleKey, auditRecordId: auditRef, ledgerId, statusCode: status },
+            details: { moduleKey, auditRecordId: auditRef, businessActionId: req.businessActionId || null, ledgerId, statusCode: status },
           });
         }
       } catch {
