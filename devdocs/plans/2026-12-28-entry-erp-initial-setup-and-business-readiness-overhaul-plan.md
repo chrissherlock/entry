@@ -1,4 +1,4 @@
-# Entry.ERP Financial Check-In & Opening Balances — Whole-of-ERP Overhaul Plan
+# Entry.ERP Initial Setup & Business Readiness — Whole-of-ERP Overhaul Plan
 
 <!-- lifecycle-metadata -->
 > **Status:** `Proposed`
@@ -11,9 +11,13 @@
 
 ## 1. Executive Summary
 
-Completely overhaul **Financial Check-In & Opening Balances** as the guided setup, discovery, evidence, responsibility and financial-readiness experience for Entry.ERP.
+Completely overhaul **Initial Setup & Business Readiness** as the guided ERP setup, discovery, configuration, master-data, evidence, responsibility and operational-readiness experience for Entry.ERP.
 
-The outcome is not a longer questionnaire. It is a coherent, permission-aware setup programme that helps a person or organisation gather, verify, assign, review and safely establish everything needed to begin using the enabled parts of Entry.ERP. It must cover the shared ERP foundation and every canonical domain: Books, Treasury, Loans, Leasing, Pay, Payables, Receivables, Stock, Assets, Tax, Projects and Investments.
+The outcome is not a longer questionnaire or an opening-balances-only wizard. It is a coherent, permission-aware setup programme that helps a person or organisation gather, verify, assign, review and safely establish everything needed to configure, govern and safely begin operating the enabled parts of Entry.ERP. It must cover the shared ERP foundation and every canonical domain: Books, Treasury, Loans, Leasing, Pay, Payables, Receivables, Stock, Assets, Tax, Projects and Investments.
+
+The scope includes business and household discovery; legal and organisational setup; Chart of Accounts design and governance; master/reference data; module policies, defaults and workflows; cross-module mappings and integrations; users, permissions and responsibilities; operational controls and administration; migration and evidence; and finally opening balances and cutover. Opening balances are one workstream in that sequence, not its centre of gravity.
+
+The repository's existing **Financial Check-In & Opening Balances** name describes the current feature surface, not the full target scope. Phase 0 must decide the user-facing name, navigation and information architecture for the expanded experience. Do not casually rename or repurpose a canonical module identifier, permission namespace or API contract as part of a UX naming change; those identities remain governed by the module registry and architecture decision process.
 
 The experience will have two first-class editions:
 
@@ -49,7 +53,7 @@ The current scope is materially narrower than the requested product:
 6. Current discovery prompts are not generated from a complete, governed catalogue of all enabled module setup requirements. New module features therefore risk being omitted from initial setup and later calibration.
 7. Existing documentation is fragmented across a completed plan, a short UI specification, a Core foundation specification, the roadmap, feature guide, module specifications, permission standards, cutover controls and tests. There is no single comprehensive product/technical contract for the whole setup lifecycle.
 
-The first implementation phase must verify these observations against the exact source revision and record any changes since this plan was prepared.
+The first implementation phase must verify these observations against the exact source revision and record any changes since this plan was prepared. It must also audit current CoA setup, satellite-module configuration and operational activation coverage, not infer that opening-balance prompts represent complete module setup.
 
 ## 3. Product Outcomes and Non-Negotiable Principles
 
@@ -155,7 +159,7 @@ The shared engine must support versioned jurisdiction packs. The first complete 
 
 A future country pack must be added as a governed contribution with its own statutory source references, review date, terminology, validation rules and tests. Do not present Australian requirements as universal requirements.
 
-## 5. Whole-of-ERP Setup Coverage
+## 5. Whole-of-ERP Setup, Configuration and Activation Coverage
 
 The new specification must include a comprehensive catalogue and a module-by-module contribution matrix. The following is the minimum coverage to be expanded and validated with each module owner.
 
@@ -172,22 +176,64 @@ The new specification must include a comprehensive catalogue and a module-by-mod
 
 ### 5.2 Canonical module contribution matrix
 
-| Domain | Personal Edition contribution | Business Edition contribution | Opening / readiness evidence |
-|---|---|---|---|
-| **Entry.Books** | Accounts, cash/debt/income/expense categories, currency, opening net-worth baseline and reporting preferences. | Chart of Accounts, account types, tax codes, periods, functional currency, tracking dimensions, control-account roles, opening trial balance and accounting policy. | Approved account mapping, as-of date, trial balance, source statements and balanced opening journal review. |
-| **Entry.Treasury** | Bank, savings, offset, cash and card accounts; statement access hints; recurring cash movements. | Operating, payroll, merchant, trust/client or other applicable cash accounts; bank feeds, payment rails, statement responsibilities and reconciliation policy. | Statements at cutover, exact cleared/book balances, account ownership, feed/import provenance and opening reconciliation. |
-| **Entry.Loan** | Home loans, personal loans, credit facilities, offset/redraw links and repayment details. | Term loans, overdrafts, facilities, tranches, covenants, security/collateral and lender reporting. | Lender statements, principal, accrued interest/fees, rates, effective dates, amortisation terms and facility evidence. |
-| **Entry.Lease** | Personal vehicle/novated and other applicable lease arrangements. | Commercial property, equipment, fleet and other leases, including applicable accounting classification and payment responsibilities. | Executed contract/deed, commencement and expiry dates, payment schedule, options, opening liability/asset and supporting schedules. |
-| **Entry.Pay** | Income and payslip tracking, pay cadence and optional salary-packaging/payslip context. | Employer/pay-run setup, employees, pay calendars, leave, PAYG, super, STP, deductions, payroll clearing and approval responsibilities. | Employer/payslip or payroll reports; opening payroll liabilities and source-specific support; statutory registration evidence. |
-| **Entry.Payables** | Optional recurring household bills, payees and payment reminders where the product exposes them. | Supplier master, terms, purchase workflows, open bills, credit notes, payment holds, approval limits and supplier controls. | Supplier statements, invoice-level open AP, due dates, tax treatment, duplicate checks and AP-to-Books tie-out. |
-| **Entry.Receivables** | Optional personal receivables/amounts owed where supported. | Customer master, terms, invoicing, receipts, credits, disputes, collections and opening debtor records. | Invoice-level open AR, ageing, receipts/credits, customer statements and AR-to-Books tie-out. |
-| **Entry.Stock** | Household/pantry/consumables only where the Personal product enables it. | Products/SKUs, stock locations, units, suppliers, valuation policy, lots/batches, expiry and reorder controls. | Physical count, ownership, cost basis, valuation method, cutover date and inventory-to-Books reconciliation. |
-| **Entry.Assets** | Home contents, vehicles and selected personal assets where enabled. | Fixed-asset register, acquisition details, capitalisation policy, depreciation, disposals, impairment and collateral links. | Register, invoices, ownership, cost, accumulated depreciation, useful life, residual value and opening NBV. |
-| **Entry.Tax** | Applicable personal tax context and user-selected tax tracking only. | Tax registrations, reporting periods, GST/BAS/IAS, PAYG, FBT, industry taxes, prior lodgements and tax workpapers. | Registration notices, filed returns, tax account statements, opening tax control balances and filing status. |
-| **Entry.Projects** | Optional personal projects/goals if the module supports them. | Project/customer contracts, WBS, budgets, cost allocation, WIP, milestone billing and CapEx gates. | Approved project structure, contract/budget evidence, opening WIP and capitalisation decisions. |
-| **Entry.Investments** | Personal brokerage/custody accounts, holdings, cash, distributions and tax lots. | Corporate/managed investment accounts, mandates, holdings, tax lots, fixed income and portfolio governance. | Custodian statements, holdings/units, prices, cash, acquisition dates, cost bases and corporate-action history. |
+The catalogue must cover more than opening figures. For each module it must identify the decisions and configuration required to make the module operational, its master/reference data, workflow and control setup, integrations, permissions, reporting, opening-state data, and ongoing administration.
 
-Each module contribution must specify the minimum data needed to activate its relevant workflows, optional data that can follow later, what constitutes a confirmed zero/not-applicable state, the source evidence required, the owner/reviewer roles, and the safe behaviour when data is missing.
+| Domain | Personal Edition — setup and operation | Business Edition — setup and operation | Opening state and evidence |
+|---|---|---|---|
+| **Entry.Books** | Choose account categories and reporting views appropriate to personal finances; configure currency, periods and cash/debt/income/expense treatment. | Design and approve the Chart of Accounts; define account types, numbering, posting eligibility, tax mappings, control accounts, dimensions, periods, reporting structures and accounting policies. | Approved account design and mappings; source balances; trial balance; opening journal review and balance verification. |
+| **Entry.Treasury** | Configure bank, savings, offset, cash and card accounts; statement/import preferences; cash-flow categories; reconciliation cadence and account ownership. | Configure bank/merchant/payment accounts, account purpose, feed/import methods, statement formats, reconciliation rules, cash forecasts, payment approval boundaries and responsible operators. | Account ownership and authority evidence; statements; opening balances; feed/import provenance; reconciliations. |
+| **Entry.Loan** | Set up lender/facility records, loan purpose, rates, repayment frequency, offsets/redraws, linked accounts and reminders. | Configure facilities, tranches, limits, covenants, security, interest methods, repayment schedules, lender reporting and links to Books/Treasury. | Executed agreements, current lender statements, facility terms, accrued amounts, opening principal and reconciled schedules. |
+| **Entry.Lease** | Record relevant personal vehicle, novated and other lease arrangements, parties, dates, payment schedules and reminders. | Configure lease portfolio, lessors, premises/equipment/fleet, classification policy, options, rent schedules, indexation, approvals and payment/accounting integration. | Executed contract/deed, schedules, commencement data, options, opening asset/liability where applicable and supporting calculations. |
+| **Entry.Pay** | Configure income sources and pay-cycle tracking; optionally capture payslip and salary-packaging context where supported. | Configure employer identity, pay calendars, employees, employment/pay conditions, earnings/deductions, leave, PAYG, super, STP, payroll clearing, approvals and statutory workflows. | Employer registrations, employee/payroll source records, opening leave/payroll liabilities and reconciled payroll reports. |
+| **Entry.Payables** | Where enabled, configure payees, recurring household bills, categories, due-date reminders and payment-account links. | Configure supplier master data, supplier groups, terms, tax defaults, purchasing/approval workflows, invoice capture, payment batches, holds, remittance and supplier controls. | Supplier statements, open invoice/credit-note detail, terms, tax treatment, duplicate review and AP-to-Books reconciliation. |
+| **Entry.Receivables** | Where enabled, configure people/organisations owing money, recurring amounts and collection reminders. | Configure customer master data, groups, credit terms/limits, pricing/tax defaults, invoice templates, recurring billing, receipts, credits, disputes and collections. | Open invoice/deposit/credit detail, customer statements, receipt allocations, ageing and AR-to-Books reconciliation. |
+| **Entry.Stock** | Only where the Personal product supports it: configure tracked item groups, units, locations and replenishment preferences. | Configure product/SKU catalogue, categories, units of measure, warehouses/locations, costing and valuation policy, lots/batches/serials, replenishment, stock movements and approval controls. | Count sheets, ownership/cut-off, quantities, valuation evidence, costing basis and stock-to-Books reconciliation. |
+| **Entry.Assets** | Configure personal asset categories, ownership, locations, insurance/renewal reminders and optional depreciation/value tracking. | Configure asset classes, capitalisation thresholds, register fields, acquisition/disposal workflows, depreciation methods, useful lives, residual values, impairment, insurance and maintenance. | Asset register, source invoices, ownership, cost, accumulated depreciation, useful life, residual value and opening carrying values. |
+| **Entry.Tax** | Configure applicable personal tax context and optional tax-document/reminder tracking. | Configure tax registrations, entity/tax profile, tax codes, reporting periods, GST/BAS/IAS, PAYG, FBT and other applicable taxes; map tax treatment to Books and transaction workflows. | Registration notices, tax settings, filed returns, tax-account statements, opening control balances and filing obligations. |
+| **Entry.Projects** | Where enabled, configure personal goals/projects, categories, budgets and progress tracking. | Configure project/customer contracts, WBS, cost codes, budgets, resources, time/cost capture, billing milestones, WIP, cost allocation and capitalisation controls. | Approved project structure, contract/budget baseline, opening commitments/WIP and substantiation for capitalisation. |
+| **Entry.Investments** | Configure brokerage/custody accounts, investment types, portfolio groupings, holdings, income and tax-lot tracking. | Configure custodians, mandates, portfolios, asset classes, instruments, pricing sources, valuation frequency, tax lots, corporate actions, approvals and reporting. | Custodian statements, holdings/units, prices, cash, acquisition dates, cost bases and corporate-action history. |
+
+Every row must be decomposed into explicit setup requirements with applicability conditions and ownership. A module is not "set up" merely because its opening balance has been entered. Conversely, a module that is configured for operational use but is not being brought live at the initial cutover must have a clear activation status and a safe boundary.
+
+### 5.3 Chart of Accounts design and governance
+
+The Chart of Accounts (CoA) is a foundational design workstream and must be treated as a guided design and validation process, not a prompt to import or invent a flat list of account names.
+
+The Business Edition specification must guide an authorised person through:
+
+- Business model, legal/entity structure, industry, reporting obligations, management reporting needs and the transactions the business expects to process.
+- Existing accounting system and CoA, including what should be retained, consolidated, split, renamed, retired or mapped.
+- Account numbering strategy, code ranges, hierarchy, naming conventions, descriptions, active/inactive status and control over future account creation.
+- Account classes and types, normal balance, posting eligibility, reconciliation requirements and financial-statement presentation.
+- Required accounts for cash, receivables, payables, inventory, fixed assets, loans, leases, payroll, tax, equity, revenue, direct costs, operating expenses and other applicable activity.
+- Control-account definitions and ownership by the authoritative module; rules preventing manual or inappropriate posting to system-controlled accounts.
+- Tax-code defaults and tax reporting mappings, including jurisdiction-specific treatment and exceptions.
+- Tracking dimensions (for example departments, locations, projects, cost centres or business units) and the decision whether each belongs in the CoA or a separate dimension.
+- Required reports and statements, financial-statement grouping, management reporting, budgets and comparative periods.
+- Opening-balance and migration mapping from the prior system, including one-to-many/many-to-one mappings and unresolved exceptions.
+- Links from satellite-module transaction types and workflows to the correct Books accounts and control accounts.
+- Governance for creating, editing, deactivating, merging and replacing accounts, including impact analysis and approval.
+- Validation of duplicate or overlapping accounts, gaps in account coverage, inappropriate account types, orphaned mappings and accounts with no clear purpose.
+- A reviewed, versioned CoA design pack, approval record, migration mapping and post-implementation change process.
+
+The Personal Edition should not force a formal business CoA onto an individual. It should provide a simple, comprehensible category/account structure appropriate to the supported Personal product, with an explicit mapping to the underlying Books model where that is how the product is implemented.
+
+The guided CoA process must not silently prescribe accounting policy or tax treatment. It should explain choices, identify required professional decisions, record the source/approver and route uncertain matters to an appropriate accountant or qualified professional. The resulting configuration must be validated by Books and the relevant satellite modules before transactions can post.
+
+### 5.4 Satellite-module operational setup
+
+For every satellite module, the specification must identify the complete set-up work needed before the module can be activated for real work. At minimum this includes:
+
+- **Master and reference data:** parties, products, employees, assets, facilities, instruments, categories, units, locations, tax codes and other authoritative records.
+- **Policies and defaults:** accounting treatment, valuation, costing, terms, calendars, rates, thresholds, approval rules, tax defaults and exception handling.
+- **Workflow configuration:** lifecycle states, required fields, document templates, review queues, approval paths, notifications and escalation.
+- **Integration configuration:** Books account mappings, Treasury accounts, identity/permission dependencies, supported external systems, import methods and reconciliation boundaries.
+- **Roles and responsibilities:** accountable module owner, preparer, reviewer, approver, reconciler and external professional roles; each mapped to existing permissions and SoD controls.
+- **Operational opening data:** current contracts, open items, outstanding obligations, balances, quantities, holdings, schedules, work in progress and other state required to operate from the selected start date.
+- **Reports and controls:** operational dashboards, exception reports, reconciliations, close routines, statutory outputs and review cadence.
+- **Ongoing administration:** who maintains reference data, reviews stale settings, renews registrations/contracts, monitors exceptions and approves configuration changes.
+
+Each module owner must declare which elements are mandatory for activation, which can be deferred, which are conditional, and which require a separate professional judgement. A module-specific checklist must be generated from the contribution catalogue; the Core orchestrator must not take ownership of specialist records or validation rules.
 
 The matrix must be maintained against the canonical module registry. It must include modules that are currently staged or not enabled, but must not claim that a planned capability is implemented. Disabled or unavailable modules should be identified as such and excluded from the active task list unless the user elects to prepare for them.
 
@@ -294,9 +340,52 @@ The plan must not assume that every integration or importer already exists. The 
 
 OCR, document parsing, bank-description classification and AI assistance may propose values, dates, categories or likely matches. They must always show source provenance, uncertainty and a human review step. They must never independently approve an opening balance, legal identity, tax registration, canonical control-account role, payroll liability or settlement fact.
 
-## 8. Opening Balances and Starter Cutover
+## 8. Whole-of-ERP Configuration and Activation Readiness
 
-Opening balances are a distinct controlled financial workflow, not simply another completed discovery task.
+Opening balances are only one part of initial setup. Before a module is activated for operational use, its foundational configuration, master data, policies, permissions, integrations, workflows and control routines must be established to the level required by its intended use.
+
+The specification must define an explicit **module activation profile** for each canonical module and capability. Each activation profile must distinguish:
+
+- **Configured:** required settings, reference data and ownership are present and validated.
+- **Operationally ready:** required workflows, permissions, integrations, reports and control routines are usable.
+- **Opening state ready:** the required starting balances, open transactions, contracts, quantities or other state is loaded and reconciled.
+- **Activated:** an authorised person has approved activation for the defined scope and effective date.
+- **Deferred / not enabled:** the module or capability is deliberately not being activated; dependencies and future prerequisites are visible.
+- **Restricted / suspended:** a material control, permission, evidence or configuration issue prevents some or all operations.
+
+A module must not be marked fully ready simply because its opening balances are complete. Nor should a module be blocked from all use because an optional feature or later-phase data set is incomplete. Readiness is evaluated against the selected module activation profile and its mandatory controls.
+
+### 8.1 Cross-module dependency and mapping readiness
+
+For each enabled module, establish and validate the configuration links it requires to other domains. Examples include:
+
+- Payables and Receivables transaction types to Books control accounts, tax codes and revenue/expense treatment.
+- Treasury bank and payment accounts to Books cash accounts, reconciliation rules and payment authority.
+- Stock valuation and movement types to Books inventory, cost-of-sales and adjustment accounts.
+- Assets acquisition, depreciation and disposal events to the correct Books accounts and reporting dimensions.
+- Loans and Leasing schedules to principal, interest, fee, asset/liability and clearing accounts under the approved accounting treatment.
+- Pay earnings, deductions, leave, PAYG and super liabilities to the correct Books accounts and payroll clearing arrangements.
+- Tax calculation and reporting outputs to tax control accounts, reporting periods and statutory workpapers.
+- Projects to cost codes, revenue/cost recognition policies, WIP and capitalisation controls.
+- Investments to cash, income, fair-value/valuation and realised/unrealised movement accounts where applicable.
+
+These are configuration and validation requirements, not permission for Core to duplicate module logic. The module that owns the event or subledger defines the mapping contract; Books validates account eligibility and posting authority.
+
+### 8.2 Initial operational administration
+
+The setup programme must establish who will administer each enabled module after go-live. This includes routine reconciliation, review and close tasks; master-data maintenance; exception ownership; contract and registration renewal; payroll/tax calendar responsibilities; stock counts; asset reviews; project budget monitoring; and other domain-specific controls.
+
+A setup plan that collects data but does not identify who will maintain it is incomplete. Each ongoing control must have a responsible role/person, a frequency or trigger, an evidence/output expectation and an escalation route.
+
+### 8.3 Activation decision and change impact
+
+Activation approval must identify the exact module, capabilities, entity/book scope, effective date, responsible owner, validated dependencies, known limitations and outstanding deferred work. Enabling a module after initial cutover must invoke a scoped setup/calibration workflow and must not repeat whole-book cutover or duplicate opening journals.
+
+Configuration changes after activation must use module-owned change controls. Changes to CoA mappings, tax defaults, approval thresholds, integrations or other consequential settings must identify the affected historical/current workflows and require appropriate review before taking effect.
+
+## 9. Opening Balances and Starter Cutover
+
+Opening balances are one distinct controlled financial workstream within a much broader initial-setup programme, not the definition of the programme.
 
 The specification must define:
 
@@ -328,7 +417,7 @@ Provisional balances must be explicitly allowed by category and policy. They mus
 
 The current separation in `src/models/accounting/cutover-controls.js` is the governing design principle: advisory observation/coverage heuristics do not grant cutover authority; hard per-account evidence, responsible-user and date-alignment controls remain authoritative. The new spec must reconcile the current onboarding service's observation calculation with the separate 60-day heuristic and V2.1 wording rather than copying inconsistent thresholds.
 
-## 9. Lifecycle and User Experience
+## 10. Lifecycle and User Experience
 
 The specification must define the full lifecycle and allowed actions, including:
 
@@ -362,21 +451,21 @@ UX requirements:
 - No pressure to finish optional research before a safe starter cutover.
 - No premature redirects or duplicate opening-balance postings when a live system adds a module.
 
-## 10. Living Specification and Change Governance
+## 11. Living Specification and Change Governance
 
-### 10.1 Canonical specification deliverable
+### 11.1 Canonical specification deliverable
 
 Create one authoritative Level 4 specification, proposed path:
 
-`docs/specs/financial-check-in-and-opening-balances.md`
+`docs/specs/entry-erp-initial-setup-and-business-readiness.md`
 
-Working title: **Entry.ERP Financial Check-In & Opening Balances — Product and Technical Specification**.
+Working title: **Entry.ERP Initial Setup & Business Readiness — Product and Technical Specification**.
 
 It must be a normative target specification, not a status report. It should describe complete intended behaviour, including future functionality, while implementation status remains in the appropriate issue/evidence register.
 
 The existing [Discovery & Onboarding Wizard UI specification](../../docs/specs/discovery-onboarding-wizard-ui.md) must be reviewed and reconciled. It should become a concise UI companion or point to the new canonical specification; it must not remain a competing source of truth. The completed V2.1 plan remains a historical implementation/design record and must be linked as provenance, not silently rewritten as the new specification.
 
-### 10.2 Required specification contents
+### 11.2 Required specification contents
 
 At minimum, the living specification must contain:
 
@@ -389,7 +478,7 @@ At minimum, the living specification must contain:
 7. Permission, data-scoping, SoD and governance matrix.
 8. Evidence, verification, provenance, privacy and retention.
 9. Import, migration, assisted extraction and reconciliation.
-10. Opening-balance data model and source-specific rules.
+10. Chart of Accounts design and governance; module configuration/master-data models; opening-state data model and source-specific rules.
 11. Readiness model and hard cutover controls.
 12. Starter cutover, recovery, audit and post-cutover refinement.
 13. Module enablement and later calibration.
@@ -399,7 +488,7 @@ At minimum, the living specification must contain:
 17. Test strategy, invariant matrix and release gates.
 18. Implementation status references, unresolved decisions and version history.
 
-### 10.3 How the specification grows
+### 11.3 How the specification grows
 
 Every new Entry.ERP module, feature, jurisdiction or integration that changes setup must add or update a versioned **Onboarding Contribution**. Each contribution must declare:
 
@@ -419,11 +508,11 @@ The module specification standard should be amended so each canonical module spe
 
 A change to a module's accounting behaviour, registration requirements, data fields, permission graph or lifecycle must trigger a review of its onboarding contribution. CI should detect missing or invalid contribution references and ensure all canonical modules have an explicit onboarding disposition.
 
-### 10.4 Documentation consistency
+### 11.4 Documentation consistency
 
 The plan phase must reconcile and update the relevant authoritative documents, including:
 
-- `docs/specs/financial-check-in-and-opening-balances.md` — new canonical living specification.
+- `docs/specs/entry-erp-initial-setup-and-business-readiness.md` — new canonical living specification.
 - `docs/specs/discovery-onboarding-wizard-ui.md` — UI companion reconciled to the master spec.
 - `docs/specs/module-specification-standard.md` — mandatory module onboarding contribution requirement.
 - `docs/specs/modules/README.md` and the 12 canonical module specifications — contribution references and module-specific setup requirements.
@@ -435,13 +524,13 @@ The plan phase must reconcile and update the relevant authoritative documents, i
 
 Do not update every document mechanically. Update each canonical source only for the information it owns and link the others to it.
 
-## 11. Phased Delivery Plan
+## 12. Phased Delivery Plan
 
 Work is sequenced so the normative contract and authority model are agreed before broad UI or schema implementation. Each phase should be decomposed into evidence-backed GitHub issues under the repository's canonical issue standard before implementation begins.
 
 ### Phase 0 — Whole-of-Repository Documentation and Source Audit
 
-- Review the complete existing onboarding/financial check-in documentation and all linked Core, Books, module, permission, UX, evidence, cutover and test references.
+- Review the complete existing onboarding/initial setup and business readiness documentation and all linked Core, Books, module, permission, UX, evidence, cutover and test references.
 - Audit the current source, API, persistence schema, UI, permission middleware and tests at a recorded main commit.
 - Build a traceability inventory: documented behaviour, implemented behaviour, test coverage, owner and gap.
 - Reconcile conflicting readiness thresholds and the difference between discovery completion, operational readiness and accounting cutover.
@@ -455,6 +544,8 @@ Work is sequenced so the normative contract and authority model are agreed befor
 - Produce the canonical Level 4 specification at the proposed path.
 - Define the complete Personal and Business setup journeys.
 - Define the common setup foundation, all 12 module contributions and jurisdiction-pack model.
+- Define the guided CoA design/approval workflow and module-to-Books mapping contracts.
+- Define module configuration, master-data, workflow, integration, administration and activation profiles, independently of opening-balance readiness.
 - Define task, assignment, evidence, review, readiness, cutover and refinement contracts.
 - Define domain ownership, API boundaries, persistence responsibilities and extension mechanism.
 - Record unresolved policy decisions explicitly rather than inventing defaults.
@@ -472,10 +563,11 @@ Work is sequenced so the normative contract and authority model are agreed befor
 
 **Exit:** accepted permission matrix, assignment state machine, SoD matrix, data visibility rules and adversarial test plan. No assignment feature is implemented before this boundary is accepted.
 
-### Phase 3 — Comprehensive Setup Catalogue and Module Contributions
+### Phase 3 — Comprehensive Setup Catalogue, CoA Design and Module Contributions
 
 - Build the versioned shared setup catalogue and Personal/Business composition rules.
-- Add a contribution for each canonical domain module.
+- Add the CoA design and validation journey, including account structure, dimensions, control accounts, reporting and migration mappings.
+- Add a contribution for each canonical domain module, covering configuration, master/reference data, workflow, integration, operational administration and opening-state requirements.
 - Cover common identity, entity, tax, accounting, access, evidence and migration prerequisites.
 - Include conditional requirements, not-applicable/zero confirmation and optional follow-up work.
 - Add jurisdiction and industry contribution points, starting with the current Australian baseline.
@@ -493,15 +585,16 @@ Work is sequenced so the normative contract and authority model are agreed befor
 
 **Exit:** end-to-end evidence and import contract with source provenance, review and failure/retry tests.
 
-### Phase 5 — Opening Balances, Readiness and Cutover Contract
+### Phase 5 — Module Activation, Opening Balances, Readiness and Cutover Contract
 
+- Define operational activation profiles and cross-module dependency/mapping validation.
 - Define per-account and per-subledger opening data requirements.
 - Reconcile onboarding records with Books opening journal, module-owned subledgers and cutover controls.
 - Define readiness views and hard blockers independently of progress scores.
 - Define provisional categories, override authority, reasons, audit and compensating adjustment paths.
 - Define atomic cutover, idempotency, partial failure recovery and post-cutover refinements.
 
-**Exit:** every enabled module has a safe opening-state contract; Books remains sole journal authority; hard accounting controls are independently testable.
+**Exit:** every enabled module has a safe operational activation contract and, where applicable, a safe opening-state contract; Books remains sole journal authority; hard accounting controls are independently testable.
 
 ### Phase 6 — User Experience and Workflow Design
 
@@ -521,10 +614,10 @@ Implementation is to be split into separately reviewable increments, not a big-b
 2. Assignment inbox, task lifecycle, audit and notifications.
 3. Versioned Personal/Business catalogue and module contribution loading.
 4. Evidence references, source verification and secure staging.
-5. Expanded module-specific discovery and initial-data workflows.
-6. Opening-balance pack, review and Books cutover integration.
-7. Post-cutover module calibration and refinement.
-8. Future jurisdiction packs and module feature contributions.
+5. Guided CoA design, approval, migration mapping and Books validation.
+6. Module-specific master data, policies, defaults, workflow, integration, reporting and administration setup.
+7. Opening-balance pack, review and Books cutover integration.
+8. Post-cutover module activation/calibration and refinement, followed by future jurisdiction packs and module feature contributions.
 
 Preserve the current safe cutover boundary during migration. Do not grant permissions by importing task assignments. Do not silently discard in-progress discovery work. Any schema migration must be additive or explicitly justified, tested and recoverable. Because Entry is alpha, compatibility scope should be proportionate to actual supported setup data; do not invent a broad legacy compatibility programme.
 
@@ -544,28 +637,29 @@ Preserve the current safe cutover boundary during migration. Do not grant permis
 
 **Exit:** all required acceptance criteria pass; no critical security, permission, privacy or accounting-control gaps remain; implementation status is recorded accurately.
 
-## 12. Verification and Acceptance Framework
+## 13. Verification and Acceptance Framework
 
 The detailed acceptance criteria will be written in the implementation issues and specification. The minimum programme-level acceptance criteria are:
 
-1. One authoritative living specification covers the complete setup lifecycle and both editions.
-2. Every canonical module has a reviewed setup contribution or an explicit, justified not-applicable disposition.
-3. Every enabled module's mandatory initial data and opening requirements are discoverable and traceable to its domain owner.
-4. Personal Edition does not expose irrelevant Business-only setup requirements; Business Edition does not omit legal, people, tax, governance or operational prerequisites applicable to the selected context.
-5. A task can be assigned, accepted, completed, reviewed, rejected, reassigned and audited with clear responsibility.
-6. An assignment never creates or widens a module grant, entity/ledger access, data tier or accounting authority.
-7. Sensitive task details and evidence are inaccessible to users without the corresponding data permission.
-8. Multi-user maker/checker/releaser controls are enforced server-side; Personal/single-owner flows remain usable and audited.
-9. Evidence includes source, as-of/effective date, responsible person and verification provenance where required.
-10. Unknown, missing, zero and not-applicable values are distinct and cannot be silently conflated.
-11. Readiness scores remain advisory and cannot bypass hard cutover controls.
-12. Opening balances are balanced, date-aligned, evidence-backed, idempotent and committed only through Entry.Books.
-13. Provisional values remain visibly provisional and are corrected only through linked dated adjustments.
-14. New module features can add onboarding contributions through a documented, tested extension process.
-15. Later module enablement triggers scoped calibration without re-running initial cutover.
-16. All documentation, source, APIs and tests agree on current behaviour and target contract.
+1. One authoritative living specification covers the complete setup lifecycle and both editions, including CoA design and operational setup for every satellite module.
+2. Every canonical module has a reviewed setup contribution covering configuration, master data, workflows, integrations, administration and opening state, or an explicit, justified not-applicable disposition.
+3. The CoA design, account governance, dimensions, reporting structure, control accounts and module mappings are reviewable and validated by Books and relevant module owners.
+4. Every enabled module's mandatory configuration, master data, policies, workflows, integrations, ongoing administration and opening-state requirements are discoverable and traceable to its domain owner.
+5. Personal Edition does not expose irrelevant Business-only setup requirements; Business Edition does not omit legal, people, tax, governance or operational prerequisites applicable to the selected context.
+6. A task can be assigned, accepted, completed, reviewed, rejected, reassigned and audited with clear responsibility.
+7. An assignment never creates or widens a module grant, entity/ledger access, data tier or accounting authority.
+8. Sensitive task details and evidence are inaccessible to users without the corresponding data permission.
+9. Multi-user maker/checker/releaser controls are enforced server-side; Personal/single-owner flows remain usable and audited.
+10. Evidence includes source, as-of/effective date, responsible person and verification provenance where required.
+11. Unknown, missing, zero and not-applicable values are distinct and cannot be silently conflated.
+12. Readiness scores remain advisory and cannot bypass hard cutover controls.
+13. Opening balances are balanced, date-aligned, evidence-backed, idempotent and committed only through Entry.Books.
+14. Provisional values remain visibly provisional and are corrected only through linked dated adjustments.
+15. New module features can add onboarding contributions through a documented, tested extension process.
+16. Later module enablement triggers scoped calibration without re-running initial cutover.
+17. All documentation, source, APIs and tests agree on current behaviour and target contract.
 
-### 12.1 Required test classes
+### 13.1 Required test classes
 
 - Unit tests for catalogue composition, conditional requirements, task states, assignment eligibility, evidence policy and readiness calculations.
 - Permission-graph tests for assignment capabilities, prerequisite closure, SoD conflicts and UI-slot registration.
@@ -577,13 +671,14 @@ The detailed acceptance criteria will be written in the implementation issues an
 - Browser/accessibility tests for both editions, task queues, review workflows and cutover.
 - Documentation lifecycle tests ensuring canonical modules declare their onboarding contribution and the living spec remains linked.
 
-## 13. Risks and Decisions to Resolve
+## 14. Risks and Decisions to Resolve
 
 The following are explicit design decisions for the specification phases; do not silently choose answers during implementation:
 
 | Decision area | Required resolution |
 |---|---|
 | Assignment granularity | Whether assignments attach to an individual discovery item, a grouped task, an opening-balance line or a module work package; support traceable parent/child tasks without duplicating source data. |
+| Product identity and naming | Decide the user-facing name and navigation for the expanded whole-of-ERP setup experience while preserving canonical module IDs, permission namespaces and API identities unless a separately reviewed architecture change is approved. |
 | Responsibility queues | Whether assignment to a role/queue is a first-class persistent assignment or a routing hint that must resolve to a named responsible person. |
 | Personal collaboration | How household members and external professionals are represented without treating a Personal book as a multi-user business or granting broad account visibility. |
 | External professional access | Invitation, expiry, scope, evidence access, revocation, audit and any read-only/prepare/review boundaries. |
@@ -598,7 +693,7 @@ The following are explicit design decisions for the specification phases; do not
 | Notifications | In-app/email reminders, frequency, escalation, quiet periods and privacy-safe notification content. |
 | Existing setup data | Proportionate alpha migration/reset policy for in-progress onboarding data; no blanket legacy compatibility commitment. |
 
-## 14. Scope Exclusions
+## 15. Scope Exclusions
 
 This plan does not authorise or include:
 
@@ -613,7 +708,7 @@ This plan does not authorise or include:
 - Assuming every planned Entry.ERP feature or integration is currently implemented.
 - Treating this plan as approval to relax current financial, privacy, security or SoD controls.
 
-## 15. Documentation and Source Inventory Reviewed
+## 16. Documentation and Source Inventory Reviewed
 
 This plan was prepared against `main` at commit `e480feed01f6d8734eca5c91dbbb6f6d9b7a69cf` (2026-12-28). The following core sources were directly reviewed; Phase 0 must revalidate them before implementation.
 
@@ -646,10 +741,10 @@ This plan was prepared against `main` at commit `e480feed01f6d8734eca5c91dbbb6f6
 
 This is a focused whole-of-ERP source inventory, not a claim that every line of every module specification has already been rewritten or re-audited. Phase 0 explicitly requires full domain-owner review of the 12 specifications and their linked API, accounting, permission, evidence and user documentation before the normative spec is approved.
 
-## 16. Progress and Change Log
+## 17. Progress and Change Log
 
 This is a proposed plan. No application code, database schema, permission grants, onboarding data, opening balances or production records are changed by creating this document.
 
 | Date | Update |
 |---|---|
-| 2026-12-28 | Initial whole-of-ERP overhaul plan. Reviewed existing onboarding specification, V2.1 design record, runtime service/schema/UI, cutover controls, module ownership/registry, module specification standard, permission graph, ADR-0012, UX plan and test references. Defined Personal and Business editions, assignable tasks with permission boundaries, all 12 module contributions, evidence, opening-balance governance, living-specification lifecycle and phased delivery. |
+| 2026-12-28 | Initial whole-of-ERP initial-setup and business-readiness overhaul plan, expanded to include CoA design and complete satellite-module configuration and activation. Reviewed existing onboarding specification, V2.1 design record, runtime service/schema/UI, cutover controls, module ownership/registry, module specification standard, permission graph, ADR-0012, UX plan and test references. Defined Personal and Business editions, assignable tasks with permission boundaries, all 12 module contributions, evidence, opening-balance governance, living-specification lifecycle and phased delivery. |
