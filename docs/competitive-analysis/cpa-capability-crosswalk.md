@@ -17,6 +17,8 @@ The supplied CPA map is pinned to `fb9cbeed`, while the current Entry baseline u
 
 **Coverage rule:** a module-level issue or a broad AC heading is a *candidate owner*, not proof that a specific topic is covered. The final #1330 register must cite the exact AC and its verification evidence. Where this crosswalk says “candidate”, AC-02 review is still required.
 
+**Source row inventory:** the detailed topic/variant/experience/capstone tables in the supplied map contain **149 rows**: 25 marked implemented, 86 partially implemented and 38 not implemented. Thus **124 rows are not fully implemented**. This is not a count of 124 ERP product gaps: the rows include academic, CPA experience and capstone requirements that need an explicit product-scope disposition. This first-pass crosswalk groups rows by course and candidate owner; stable per-row identifiers and exact AC-by-AC verification are still outstanding, so #1330 AC-01/AC-02 are not complete.
+
 ## 2. Existing module owners and granular AC vocabulary
 
 | Domain | Existing owner | Relevant ACs |
