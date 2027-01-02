@@ -406,7 +406,7 @@ No new implementation issue is created by this audit. It identifies where the cu
 - [Cross-module contract conformance](../specs/cross-module-contract-conformance.md)
 - [Cross-module financial integrity and assurance matrix](../../devdocs/security/cross-module-financial-integrity-matrix.md)
 - [Test invariant matrix](../../devdocs/testing/test-invariant-matrix.md)
-- [IFRS & AASB conformance specification](../specs/ifrs-and-aasb-conformance.md)
+- [IFRS & AASB conformance register](../specs/ifrs-and-aasb-conformance.md)
 - [#1330 — capability-map reconciliation](https://github.com/chrissherlock/entry/issues/1330)
 - [#1329 — Entry.Core reconciliation](https://github.com/chrissherlock/entry/issues/1329)
 
@@ -419,7 +419,7 @@ No new implementation issue is created by this audit. It identifies where the cu
 
 ## 11. IFRS and AASB statutory conformance — critical competitive qualification
 
-The repository now contains an explicit [IFRS & AASB Conformance Specification](../specs/ifrs-and-aasb-conformance.md), linked to umbrella issue [#1337](https://github.com/chrissherlock/entry/issues/1337). That document's declared conformance baseline is `631c85a4` (2 January 2027) and its verdict is unambiguous:
+The repository now contains an explicit [IFRS & AASB Conformance Register](../specs/ifrs-and-aasb-conformance.md), linked to umbrella issue [#1337](https://github.com/chrissherlock/entry/issues/1337). That document's declared conformance baseline is `631c85a4` (2 January 2027) and its verdict is unambiguous:
 
 **Entry.ERP is not currently conformant with IFRS or Australian Accounting Standards (AASB).** It must not be represented as producing compliant IFRS General Purpose Financial Statements, AASB Tier 1 GPFS or AASB 1060 Tier 2 Simplified Disclosure GPFS at that baseline.
 
@@ -536,7 +536,7 @@ This is a significant platform/security capability improvement relative to the e
 
 ### 13.3 IFRS/AASB baseline has advanced
 
-The current main version of [the IFRS & AASB conformance specification](../specs/ifrs-and-aasb-conformance.md) pins its detailed audit to `631c85a4` and reports:
+The current main version of [the IFRS & AASB conformance register](../specs/ifrs-and-aasb-conformance.md) pins its detailed audit to `631c85a4` and reports:
 - 0 standards conformant/complete.
 - 17 standards partial.
 - 23 standards non-conformant/incomplete.
