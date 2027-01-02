@@ -26,6 +26,7 @@ import {
   dispatchLoanOutbox,
   getLoanControlBalances,
 } from './outbox-dispatcher.js';
+import { mapOutboxRecoveryRows } from '../../packages/shared-outbox/recovery.js';
 import { createCorporateLoanService, CorporateLoanError } from './corporate-debt-service.js';
 import { fetchInvestmentsInstrument, LoanInvestmentsApiError } from './investments-api-client.js';
 import { listHedgeLinks, unlinkHedgeLink, refreshHedgeInstrumentLink, reconcileHedgeInstrumentLinks } from './hedge-and-collateral.js';

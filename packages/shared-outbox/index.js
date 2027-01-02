@@ -35,6 +35,7 @@ const PERMANENT_REJECTION_CODES = new Set([
   'UNTRUSTED_EVENT_PRODUCER',
   'UNTRUSTED_PROVENANCE_ENVELOPE',
   'UNSUPPORTED_EVENT_VERSION',
+  'IDEMPOTENCY_KEY_CONFLICT',
 ]);
 
 const FORBIDDEN_PRODUCER_PAYLOAD_KEYS = Object.freeze([
@@ -91,7 +92,7 @@ export function validateProducerOutboxEvent({
 function isPermanentRejection(httpStatus, code, details, additionalCodes = []) {
   if (details?.nonRetryable) return true;
   if (code && (PERMANENT_REJECTION_CODES.has(String(code)) || additionalCodes.includes(String(code)))) return true;
-  if ([400, 403, 404, 422, 423].includes(Number(httpStatus))) return true;
+  if ([400, 403, 404, 409, 422, 423].includes(Number(httpStatus))) return true;
   return false;
 }
 

@@ -90,9 +90,9 @@ The following inventory records the current runtime contract. These fields are n
 
 #### Complete live Books event inventory — AC-01.1 source audit (#1269)
 
-The runtime vocabulary contains **72 event-type names** with exact versions 1, 2 and 3 registrations. This is an inventory of the receiver's declared vocabulary, not a claim that all 72 are production-emitted. Producer/disposition data is reconciled from `EVENT_PRODUCER_TRACE` in `src/models/shared/interaction-contract-registry.js`; receiver boundary is `POST /api/v1/ledger-events` in `src/controllers/ledger-events.js`, with processing in `src/models/accounting/ledger-events.js::processLedgerEvent()`.
+The runtime vocabulary contains **89 event-type names** with exact versions 1, 2 and 3 registrations. This is an inventory of the receiver's declared vocabulary, not a claim that all 89 are production-emitted. Producer/disposition data is reconciled from `EVENT_PRODUCER_TRACE` in `src/models/shared/interaction-contract-registry.js`; receiver boundary is `POST /api/v1/ledger-events` in `src/controllers/ledger-events.js`, with processing in `src/models/accounting/ledger-events.js::processLedgerEvent()`.
 
-Historical runtime classification (before #1269 AC-03.1): the builder had dedicated branches for selected event types and generic fallback paths for others. The current runtime resolves all 75 exact event/version registrations from the canonical aggregate registry. A generated slug-based `$id` alone is not evidence of an event-specific contract; the source-controlled registration, schema artifact and pinned digest are. Posting Rule lookup remains a separate accounting control.
+Historical runtime classification (before #1269 AC-03.1): the builder had dedicated branches for selected event types and generic fallback paths for others. The current runtime resolves all 92 exact event/version registrations from the canonical aggregate registry. A generated slug-based `$id` alone is not evidence of an event-specific contract; the source-controlled registration, schema artifact and pinned digest are. Posting Rule lookup remains a separate accounting control.
 
 | Event type | Producer / outbox (source-audited registry) | Current disposition | Follow-up | Current payload-schema behaviour |
 |---|---|---|---|---|
@@ -250,12 +250,12 @@ The following field inventories are taken from the producer-side payload constru
 
 **Inventory interpretation and limitations**
 
-- **72 declared names ≠ 75 registrations or active producers.** The source registry records verified producer paths for active/partial paths; `DECLARED_ONLY` rows are handler/vocabulary declarations or contract-only/API-level entries and must not be counted as live producer emissions.
-- **Payload semantics are producer-owned.** For rows with a producer path, the producer service and outbox construction are the source of business facts; Books receiver handlers and Posting Rules derive accounting effects. The inventory identifies the authoritative producer file and transport table, but the 75 immutable versioned artifacts record the source-backed required-field, enum, units, ownership and cross-field contract details. Those payload details have been transcribed into the immutable v1 artifacts published under AC-02.2; do not infer them from event names or the event-discovery list.
-- **Custom Posting Rule event types are not a second supported-event vocabulary.** `SUPPORTED_LEDGER_EVENT_TYPES` is the 72-name receiver vocabulary; Posting Rule records separately map configured event types to accounting rules. The validator resolves the exact event name and version against the aggregate registry and does not generate schemas for arbitrary names. Custom names require their own source-controlled ACTIVE registration. Posting Rule resolution remains a separate accounting control.
+- **89 declared names ≠ 92 registrations or active producers.** The source registry records verified producer paths for active/partial paths; `DECLARED_ONLY` rows are handler/vocabulary declarations or contract-only/API-level entries and must not be counted as live producer emissions.
+- **Payload semantics are producer-owned.** For rows with a producer path, the producer service and outbox construction are the source of business facts; Books receiver handlers and Posting Rules derive accounting effects. The inventory identifies the authoritative producer file and transport table, but the 92 immutable versioned artifacts record the source-backed required-field, enum, units, ownership and cross-field contract details. Those payload details have been transcribed into the immutable artifacts published under AC-02.2; do not infer them from event names or the event-discovery list.
+- **Custom Posting Rule event types are not a second supported-event vocabulary.** `SUPPORTED_LEDGER_EVENT_TYPES` is the 89-name receiver vocabulary; Posting Rule records separately map configured event types to accounting rules. The validator resolves the exact event name and version against the aggregate registry and does not generate schemas for arbitrary names. Custom names require their own source-controlled ACTIVE registration. Posting Rule resolution remains a separate accounting control.
 - **Receiver:** every row is delivered to `POST /api/v1/ledger-events`; the service dispatches to Books-owned event handlers and Posting Rule resolution. `entry.books` is the receiver/schema enforcement owner. The producer/domain owner is the namespace owner where `resolveEventNamespaceOwner()` identifies one; generic operational events are external/Books-internal.
-- **Published schema coverage:** all 72 supported event names and 75 exact registrations have explicit immutable schema registrations in the aggregate registry. Some legacy Leasing schemas intentionally preserve their observed open-object extension boundary, and producerless declarations remain `DECLARED_ONLY`; neither is a generic schema fallback. These artifacts are selected at runtime by exact pair.
-- **No new versions are enabled.** The only supported Books event version remains `1`; this inventory makes no change to the omitted-field v1 default, wire format, event meaning or producer activation.
+- **Published schema coverage:** all 89 supported event names and 92 exact registrations have explicit immutable schema registrations in the aggregate registry. Some legacy Leasing schemas intentionally preserve their observed open-object extension boundary, and producerless declarations remain `DECLARED_ONLY`; neither is a generic schema fallback. These artifacts are selected at runtime by exact pair.
+- **Supported versions:** exact versions `1`, `2` and `3` are registered for their declared event pairs. The omitted-field default remains `1`; unregistered pairs fail closed and no generic version fallback exists.
 
 **Source references:** `src/models/accounting/ledger-events.js` (`SUPPORTED_LEDGER_EVENT_TYPES`, `resolveEventNamespaceOwner()`); `src/models/shared/interaction-contract-registry.js` (`EVENT_PRODUCER_TRACE`, `eventRecords`); `src/models/shared/contract-schema-validator.js` (`buildLedgerEventPayloadSchema()`, `validateLiveLedgerEventContract()`); `src/controllers/ledger-events.js` (`POST /ledger-events`); Books posting-rule resolution in `src/models/accounting/ledger-events.js` and `src/models/accounting/posting-rules.js`.
 
@@ -329,7 +329,7 @@ The normative versioning decision is [ADR-0037 — Independent Business-Event an
 
 **Current event-type/version inventory and target schema key**
 
-The current runtime supports event versions `1`, `2` and `3`. The Books controller validates the raw version and passes it unchanged; the Books service preserves the exact event name. AC-02 has published complete immutable artifact coverage for all 75 exact registrations, and the production receiver selects those artifacts by exact pair. The rows below are representative, not the registry itself.
+The current runtime supports event versions `1`, `2` and `3`. The Books controller validates the raw version and passes it unchanged; the Books service preserves the exact event name. AC-02 has published complete immutable artifact coverage for all 92 exact registrations, and the production receiver selects those artifacts by exact pair. The rows below are representative, not the registry itself.
 
 | Event type | Current supported version | Current schema identifier | Approved target lookup |
 |---|---:|---|---|
@@ -353,7 +353,7 @@ The current runtime supports event versions `1`, `2` and `3`. The Books controll
 | Event schema is valid, but producer authority, tenant/ledger scope, idempotency or Books business/accounting controls fail | Reject under the independent failing control; schema validity is not authorisation or posting approval. |
 | Envelope and exact event schema both validate and all independent authority/scope/business controls pass | Continue to the receiver-owned business handler and posting lifecycle. |
 
-The Books controller enforces positive safe integer eventVersion values `1`, `2` and `3` (with the explicit omitted-field default), and unsupported HTTP event versions fail closed as `400 UNSUPPORTED_EVENT_VERSION`. The canonical registry contains all 75 exact pairs, and the live receiver selects only an ACTIVE exact registry pair. Posting Rule mapping remains a separate accounting control and does not register custom event types. The signed security-envelope verifier independently enforces the current v2 wire representation; its version lifecycle remains owned by #1104.
+The Books controller enforces positive safe integer eventVersion values `1`, `2` and `3` (with the explicit omitted-field default), and unsupported HTTP event versions fail closed as `400 UNSUPPORTED_EVENT_VERSION`. The canonical registry contains all 92 exact pairs, and the live receiver selects only an ACTIVE exact registry pair. Posting Rule mapping remains a separate accounting control and does not register custom event types. The signed security-envelope verifier independently enforces the current v2 wire representation; its version lifecycle remains owned by #1104.
 
 **Separate protocol domains**
 
@@ -361,7 +361,7 @@ Accounting command `commandVersion` (implemented under #1207), governance-audit 
 
 #### End-to-end live Books event path (observed)
 
-1. A shared Books outbox producer validates its event type, source system, idempotency key, ledger, effective date and payload before dispatch. The adapter signs the module-dispatch HMAC and v2 cross-module security envelope, then POSTs the event body. The adapter's JSON body does **not** include `eventVersion`.
+1. A shared Books outbox producer validates its event type, source system, idempotency key, ledger, effective date and payload before dispatch. The adapter signs the module-dispatch HMAC and v2 cross-module security envelope, then POSTs the event body. The JSON body includes `eventVersion` when the outbox row stores `event_version` greater than `1`; otherwise the receiver applies the omitted-field v1 default.
 2. The Books HTTP controller reads `body.eventVersion`; if absent it defaults to `1`. It rejects any value outside `SUPPORTED_LEDGER_EVENT_VERSIONS` before calling the model.
 3. The controller verifies the security envelope and module-dispatch proof as separate controls. It does not translate the envelope's `v: 2` into a business-event version.
 4. The controller passes the validated raw `eventVersion` through to `processLedgerEvent()`. The service preserves the original event name, and `validateLiveLedgerEventContract()` resolves only the exact ACTIVE `(eventType, eventVersion)` registration. There is no generic schema synthesis, case/whitespace aliasing or version fallback.
@@ -369,7 +369,7 @@ Accounting command `commandVersion` (implemented under #1207), governance-audit 
 
 The completed historical plan `devdocs/plans/completed/2026-12-08-versioning-and-compatibility-matrix-plan.md` describes outbox messages carrying `eventVersion` and overlapping Books support for v1/v2. That is not the current implementation: the shared Books adapter persists and sends explicit event versions, the controller defaults omitted values to v1, and the supported set is `[1, 2, 3]`. Treat the plan's v1/v2 text as historical planning, not a live compatibility guarantee. PR #1268 reconciles the OpenAPI integer declaration with strict controller validation; #1269 AC-03.1 now enforces exact registry lookup with no generic fallback.
 
-The runtime has one live Books ledger-event version today. Strict version typing and exact version rejection are implemented, and the schema builder receives the exact pair. The validator resolves the exact pair from the immutable registry; event names are case-sensitive and are not trimmed or normalised before lookup. Unknown names, unregistered versions and custom Posting Rule names without an explicit ACTIVE schema registration fail closed. Extending the global supported-version list alone is not sufficient.
+The runtime supports registered Books ledger-event versions `1`, `2` and `3`. `LOAN_MODIFIED_OR_EXTINGUISHED` uses v2/v3 and `PROJECT_COST_ALLOCATED` uses v1/v2. Strict version typing and exact version rejection are implemented, and the schema builder receives the exact pair. The validator resolves the exact pair from the immutable registry; event names are case-sensitive and are not trimmed or normalised before lookup. Unknown names, unregistered versions and custom Posting Rule names without an explicit ACTIVE schema registration fail closed. Extending the global supported-version list alone is not sufficient.
 
 #### Evidence and test coverage
 
@@ -394,23 +394,25 @@ For one operation key, the receiver must calculate a canonical fingerprint over 
 - Producer outboxes persist the selected eventVersion and the shared Books adapter sends it explicitly. The Books inbox persists eventVersion and authenticated producer instance with the idempotency fingerprint so the accepted contract can be reconstructed from the durable record.
 - A retry after timeout-after-commit reuses the original operation key and fingerprint. A genuinely new business operation receives a new key. A correction/reversal is a new linked business event, not mutation of the original key or payload.
 
-### 3.2 Current implementation evidence and deviations (AC-02.1 source review)
+### 3.2 Current implementation evidence and deviations (reconciled 2027-01-03)
 
 The following baseline behaviour is verified by source and tests:
 
 - The shared SQLite outbox claims rows transactionally with a lease token, fences subsequent writes by that token, preserves per-aggregate ordering, applies bounded retry/backoff, and validates Books acknowledgements before marking source rows posted.
 - Books serializes inbox idempotency with a transaction and unique key. Existing tests prove same-key/same-payload replay, changed-payload conflict (409), and concurrent different-payload requests producing one inbox row and one journal.
-- The shared Books adapter signs the module-dispatch HMAC and v2 security envelope; the Books receiver validates both proofs independently.
+- The shared Books adapter signs the module-dispatch HMAC and v2 security envelope. The Books receiver validates both proofs independently.
+- The shared adapter forwards `eventVersion` when a row stores `event_version` greater than `1`. Assets, Loans and Projects outboxes persist that column for versioned producers.
+- Loan outbox enqueue requires an explicit operation key where configured. It compares the stored event type, scope, external reference and payload fingerprint before returning a replay.
+- Shared outbox rejection classification treats HTTP `409` and `IDEMPOTENCY_KEY_CONFLICT` as permanent dead-letter outcomes.
+- The Loans recovery-list route uses `mapOutboxRecoveryRows()` to project stored rows. The shared recovery helper is covered by contract tests.
 
-The following deviations remain open and are owned by parent #1041 AC-02.2–AC-02.4 and module-specific child issues:
+Remaining implementation deviations recorded for transparency:
 
-1. The shared outbox row/adapter has no eventVersion field; it omits eventVersion from producer validation and the HTTP body, so all current shared-outbox events rely on the receiver's omitted-field v1 default. No v2 Books event is currently enabled.
-2. The Books inbox has no event_version column; its idempotency fingerprint omits eventVersion and authenticated sourceModuleGuid. The current same/different-payload tests do not exercise either identity dimension.
-3. Loan producer routes do not require a caller operation key, and enqueueLoanOutboxEvent() treats a reused key as a replay without comparing the existing event type/scope/canonical payload. See #1112 AC-03.1.
-4. Shared Books outbox rejection classification does not treat HTTP 409 idempotency conflicts as permanent; an immutable conflict is retried until attempt exhaustion instead of moving immediately to dead_letter.
-5. The shared outbox has no generic dead-letter replay operation. Explicit replay/correction is module-specific (currently evidenced for Leasing and Stock core inventory); other module owners must define an authorised recovery or correction workflow. The Loans outbox recovery-list route also currently throws ReferenceError because mapOutboxRecoveryRows is not imported/defined.
+1. The shared outbox schema helper does not add `event_version`. Versioned module outboxes own that column. The receiver keeps the omitted-field v1 default.
+2. The Books inbox has no `event_version` column. Its idempotency fingerprint omits `eventVersion` and authenticated `sourceModuleGuid`.
+3. The shared event queue has no generic dead-letter replay operation. Explicit replay or correction remains module-specific. Owners define authorised recovery workflows.
 
-These are explicit implementation gaps, not alternate contract semantics. The acceptance requirement below remains normative.
+These are implementation boundaries, not alternate contract semantics. The acceptance requirement below remains normative.
 
 - **Atomic persistence:** Business mutations and queued event rows commit or roll back inside one withTransaction block.
 - **Two-identifier acknowledgement:** Books acknowledgements must return both ledgerEventId and journalEntryId. Malformed acknowledgements never mark an event posted.
@@ -672,7 +674,7 @@ Publication does not alter producer code, Posting Rules, accounting treatment, d
 
 ## 12. Canonical immutable Books event-schema registry — AC-02
 
-The canonical aggregate is `src/models/shared/books-ledger-event-schema-registry.js`. It composes the five immutable domain artifacts and exposes an exact `(eventType, eventVersion)` pair-keyed registry. Its integrity validator verifies all 75 exact event/version pairs, global contract/schema ID uniqueness, schema `$id` parity, canonical SHA-256 digests, artifact paths, immutable registration/schema objects, lifecycle and implementation status, owner/receiver metadata, and producer evidence. The interaction traceability registry now references these same records rather than synthesising payload schemas through the generic builder.
+The canonical aggregate is `src/models/shared/books-ledger-event-schema-registry.js`. It composes the five immutable domain artifacts and exposes an exact `(eventType, eventVersion)` pair-keyed registry. Its integrity validator verifies all 92 exact event/version pairs, global contract/schema ID uniqueness, schema `$id` parity, canonical SHA-256 digests, artifact paths, immutable registration/schema objects, lifecycle and implementation status, owner/receiver metadata, and producer evidence. The interaction traceability registry now references these same records rather than synthesising payload schemas through the generic builder.
 
 | Domain artifact | Registrations |
 |---|---:|
@@ -757,7 +759,7 @@ Books tie-out responses include `SCOPE_MISMATCH`, `STALE_DATA` and `SUBLEDGER_UN
 
 | Gate | Disposition | Executed evidence and residual owners |
 |---|---|---|
-| AC-01 Contract inventory | VERIFIED | Canonical interaction catalogue (#1109 closed), posting-rules register and schema registry (#1045 closed, PR #1370) inventory all 72 supported event types and 75 exact registrations across module boundaries. |
+| AC-01 Contract inventory | VERIFIED | Canonical interaction catalogue (#1109 closed), posting-rules register and schema registry (#1045 closed, PR #1370) inventory all 89 supported event types and 92 exact registrations across module boundaries, reconciled 2027-01-03 after #1208. |
 | AC-02 Delivery integrity | VERIFIED | `outbox-webhooks.test.js` verifies transactional persistence, HMAC signatures, retries, dead-letter and replay. `ledger-event-idempotency-replay.test.js`, `ledger-event-idempotency-tracing.test.js`, `ledger-event-provenance.test.js`, `cross-module-provenance-e2e.test.js`, `books-outbox-dispatch-authority-conformance.test.js` and `governance-audit-outbox.test.js` verify inbox replay/conflict, provenance, dispatch authority and observability. Residual hardening remains owned by #1122 (webhook egress), #1129 (trace propagation), #1137 (action route authority), #1257 (messaging ADR) and #1208 (event-naming follow-up); #1206 and #1207 are implemented. |
 | AC-03 Accounting semantics | VERIFIED | `accounting-correctness-suite.test.js`, `posting-rules-engine.test.js`, `leasing-books-posting-contract-e2e.test.js`, `projects-books-ac03-production-boundary.test.js`, `projects-stock-material-attribution.test.js`, `loan-books-posting-contract.test.js`, `wave3-assets-stock-lifecycle.test.js`, `investments-posting.test.js` and `payables-treasury-production-handoff.test.js` verify account roles, effective dates, source-linked amounts, balanced journals, period controls and rounding for implemented Books contracts. Future module-to-module handoffs remain with #1113, #1114 and #1115. |
 | AC-04 Corrections and reversals | VERIFIED | `ledger-event-idempotency-replay.test.js`, `period-lock-reversal-commands.test.js`, `stock-cost-revaluation-compensation.test.js`, Projects correction-linkage tests and Loan replay/conflict tests verify correction, reversal, replay and failure-atomic behavior without duplicate or orphan postings. |

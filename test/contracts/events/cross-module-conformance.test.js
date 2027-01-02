@@ -195,6 +195,22 @@ test('#129 AC-02.1: Payables adapter conformance — success, permanent 4xx dead
     assert.equal(permRow.status, 'dead_letter');
     assert.match(permRow.last_error, /422|PERIOD_LOCKED/);
 
+    // 2b. HTTP 409 idempotency conflict -> immediate permanent dead_letter
+    const conflictId = seedPayablesOutboxRow(db, { idempotencyKey: 'ap:conform:409:2b', aggregateId: 20 });
+    const conflictResult = await svc.dispatchPayablesOutbox({
+      erpBooksBaseUrl: 'http://127.0.0.1:3000',
+      ledgerId: 1,
+      fetchImpl: async () => ({
+        ok: false,
+        status: 409,
+        json: async () => ({ error: 'Idempotency key conflict', code: 'IDEMPOTENCY_KEY_CONFLICT' }),
+      }),
+    });
+    assert.equal(conflictResult.deadLettered, 1);
+    const conflictRow = db.prepare('SELECT status, last_error FROM payables_events_outbox WHERE id = ?').get(conflictId);
+    assert.equal(conflictRow.status, 'dead_letter');
+    assert.match(conflictRow.last_error, /409|IDEMPOTENCY_KEY_CONFLICT|Idempotency key conflict/);
+
     // 3. Timeout-after-commit idempotent replay: first call times out, second call returns authoritative Books IDs
     const replayId = seedPayablesOutboxRow(db, { idempotencyKey: 'ap:conform:timeout:3', aggregateId: 3 });
     let callCount = 0;
