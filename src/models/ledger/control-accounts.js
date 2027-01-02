@@ -763,9 +763,63 @@ export function validateControlAccountLines(
     ownerModuleGuid: a.ownerModuleGuid || null,
   }));
 
+  const settlementContract = callerContext.settlementContract || null;
   if (channel === 'CROSS_MODULE_SETTLEMENT') {
-    const contract = callerContext.settlementContract || null;
+    const contract = settlementContract;
     const lines = Array.isArray(journalDraft.lines) ? journalDraft.lines : [];
+
+  if (contract?.kind === 'PROJECT_CIP_ASSET_TRANSFER') {
+    const lines = Array.isArray(journalDraft.lines) ? journalDraft.lines : [];
+    const expectedAmountCents = Number(contract.amountCents);
+    const expectedLedgerId = Number(contract.ledgerId);
+    const debitLine = lines.find((line) => Number(line.accountId) === Number(contract.debitAccountId));
+    const creditLine = lines.find((line) => Number(line.accountId) === Number(contract.creditAccountId));
+    const debitAcc = rows.find((account) => Number(account.id) === Number(contract.debitAccountId));
+    const creditAcc = rows.find((account) => Number(account.id) === Number(contract.creditAccountId));
+    const debitOwnerValid = Boolean(debitAcc) && (
+      !debitAcc.isControlAccount ||
+      (
+        debitAcc.type === 'asset' && Boolean(debitAcc.isActive) && !Boolean(debitAcc.isContra) &&
+        normalizeOwnerModuleKey(debitAcc.ownerModuleKey) === 'entry.assets' &&
+        /fixed\s+asset|property.*plant.*equipment|\bppe\b/i.test(`${debitAcc.code || ''} ${debitAcc.name || ''}`)
+      )
+    );
+    const creditOwnerValid = Boolean(creditAcc) && (
+      !creditAcc.isControlAccount ||
+      (
+        creditAcc.type === 'asset' && Boolean(creditAcc.isActive) && !Boolean(creditAcc.isContra) &&
+        normalizeOwnerModuleKey(creditAcc.ownerModuleKey) === 'entry.projects' &&
+        /project\s*(wip|cip)|work\s+in\s+progress|capital\s+work|cip/i.test(`${creditAcc.code || ''} ${creditAcc.name || ''}`)
+      )
+    );
+    const valid = Boolean(
+      channel === 'CROSS_MODULE_SETTLEMENT' &&
+      moduleKey === 'entry.projects' &&
+      Number.isSafeInteger(expectedAmountCents) && expectedAmountCents > 0 &&
+      Number.isSafeInteger(expectedLedgerId) && expectedLedgerId > 0 &&
+      Number.isSafeInteger(Number(contract.projectId)) && Number(contract.projectId) > 0 &&
+      Number.isSafeInteger(Number(contract.assetId)) && Number(contract.assetId) > 0 &&
+      accountIds.length === 2 && rows.length === 2 && lines.length === 2 &&
+      debitAcc && creditAcc && debitLine && creditLine &&
+      Number(debitAcc.ledgerId) === expectedLedgerId && Number(creditAcc.ledgerId) === expectedLedgerId &&
+      debitAcc.id !== creditAcc.id && debitOwnerValid && creditOwnerValid &&
+      Number(debitLine.debitCents || 0) === expectedAmountCents && Number(debitLine.creditCents || 0) === 0 &&
+      Number(creditLine.debitCents || 0) === 0 && Number(creditLine.creditCents || 0) === expectedAmountCents
+    );
+    if (!valid) {
+      throw makeControlError(
+        ErrorClass,
+        'Project CIP asset transfer must debit the Assets-owned fixed-asset account and credit the Projects-owned CIP account for the exact transfer amount.',
+        403,
+        CONTROL_ACCOUNT_ERROR_CODES.OWNER_MISMATCH,
+        { nonRetryable: true, channel, moduleKey, contractKind: contract.kind }
+      );
+    }
+    provenance.sourceModuleKey = moduleKey;
+    provenance.sourceModuleGuid = moduleGuid;
+    return provenance;
+  }
+
 
     if (contract?.kind === 'TREASURY_PROVIDER_PAYMENT_SETTLEMENT') {
       const bankAccountId = Number(contract.bankAccountId);

@@ -538,6 +538,14 @@ The twenty Leasing-owned Books event names now have explicit source-controlled v
 
 Schema artifacts and positive/negative tests are in `src/models/shared/books-ledger-event-schemas/leasing.js` and `test/contracts/events/leasing-ledger-event-schema-artifacts.test.js`. This publication does not change producer code, Posting Rules, accounting treatment, event delivery, or runtime validation.
 
+## Projects-to-Assets CIP commissioning contract — #1114
+
+- **Request/approval:** `POST /projects/api/v1/projects/:id/cip-commissionings` validates approved CAPITALIZE_TO_CIP WBS and costs, snapshots source cost ids/hash/version and records request facts. A different approver approves through `POST /projects/api/v1/cip-commissionings/:id/approve`; `reject` records a reason. Approval fails if source costs changed (stale snapshot).
+- **Dispatch:** `POST /projects/api/v1/cip-commissionings/dispatch` invokes the mounted tenant Assets service `capitalizeProjectCipAsset` with stable `entry.projects / project_cip:<projectId>` identity and source version. Assets creates or replays one sourced fixed asset (`source_project_id`, cost, in-service date, life) and emits no `asset_events_outbox` event.
+- **Project acknowledgement:** Projects persists `linked_asset_id`, marks project CAPITALIZED and selected WBS COMMISSIONED, and enqueues exactly one `PROJECT_ASSET_CAPITALIZED` outbox event (`Dr PPE / Cr CIP`) with idempotency key tied to the commissioning.
+- **Accounting boundary:** retries must not create a second asset, outbox event or Books journal. Books handler transfers project CIP to fixed-asset control; source cost entries remain unchanged. Recovery retains approved commissioning with attempts/last_error after Assets/Books failures.
+- **Evidence:** `test/integration/cross-module/projects-assets-cip-commissioning.test.js` proves mounted approval, duplicate/lost-response replay, process restart, invalid project/WBS, rejection, stale cost snapshot, scope mismatch and full main-`createApp` reconciliation: CIP balance 120000 becomes zero and fixed-asset control becomes 120000 with one balanced journal, one `PROJECT_ASSET_CAPITALIZED` event, one fixed asset and zero Assets outbox rows.
+
 ## Leasing-to-Assets ROU register contract — #1113
 
 - **Contract:** `POST /leasing/api/v1/assets-sync/dispatch` invokes the in-process tenant Assets service `syncRouAsset` for durable `lease_asset_sync_events` (`lease.activated`, `lease.modified`, `lease.terminated`).

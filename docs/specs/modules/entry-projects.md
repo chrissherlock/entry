@@ -47,13 +47,20 @@ flowchart LR
     STOCK -.->|"Material cost allocations"| PROJ
     PROJ -->|"Transactional Outbox<br/>(PROJECT_COST_ALLOCATED v2,<br/>PROJECT_BILLABLE_WIP_*,<br/>PROJECT_POC_REVALUED)"| BOOKS
     BOOKS -->|"Books Event ID &<br/>Journal Entry ID Ack"| PROJ
-    PROJ -.->|"Target CIP commissioning<br/>(not production-wired; #1114)"| ASSETS
+    PROJ -->|"Accepted CIP commissioning contract<br/>(approval + dispatch; #1114)"| ASSETS
     PROJ -.->|"Billable WIP / Milestones"| RECV
 ```
 
-### Current implementation status — Assets commissioning
+### Current implementation status — Assets commissioning (#1114 contract)
 
-Projects has a `linked_asset_id` field, and Assets can persist a `sourceProjectId` reference, but the current Projects service does not call Assets to create/capitalise an asset, transfer approved CIP balances or persist the resulting asset identity. The existing direct-API test path is not a mounted producer/receiver workflow. [#1114](https://github.com/chrissherlock/entry/issues/1114) owns the commissioning contract, adapter, acknowledgement and recovery.
+Projects and Assets implement the accepted in-process commissioning contract:
+
+- **Request:** `POST /api/v1/projects/:id/cip-commissionings` selects approved `CAPITALIZE_TO_CIP` WBS elements and eligible cost entries, snapshots source cost ids/hash/version and records an immutable commissioning request with in-service date, asset name/class/code, useful life, residual value, book and ledger. It requires `projects:entry:create`.
+- **Approval:** `POST /api/v1/cip-commissionings/:id/approve` requires `projects:entry:approve` and an approver different from the requester. Approval fails if the current eligible cost snapshot differs from the requested snapshot. `POST /api/v1/cip-commissionings/:id/reject` records a rejected request with reason.
+- **Dispatch:** `POST /api/v1/cip-commissionings/dispatch` processes approved requests through the mounted tenant Assets service. Assets `capitalizeProjectCipAsset` creates or replays one fixed asset with source identity `entry.projects / project_cip:<projectId>`, source version and `source_project_id`. Projects persists `linked_asset_id`, marks the project CAPITALIZED and WBS COMMISSIONED, and enqueues exactly one `PROJECT_ASSET_CAPITALIZED` outbox event for the Books WIP-to-fixed-asset transfer.
+- **Accounting boundary:** Assets does not emit `ASSET_CAPITALIZED` for this sourced project asset. Projects emits the single `PROJECT_ASSET_CAPITALIZED` event (`Dr PPE / Cr Project CIP/WIP`). Retries cannot create a second asset, a second outbox fact or a second journal.
+- **Recovery/failures:** Approved requests remain durable with attempts/last_error. Equal source-version retries replay the same asset. Stale source cost hash/version, invalid/approved-WBS failures, book/ledger mismatch and rejection fail closed without asset or Books mutation.
+- **Implementation evidence (#1114 AC-03.1):** `apps/projects/db.js` adds durable `project_cip_commissionings`; `apps/projects/service.js` implements request/approve/reject/dispatch, source hash/version checks, Assets acknowledgement and `PROJECT_ASSET_CAPITALIZED` outbox insertion; `apps/projects/app.js` and `route-authority.js` mount the bounded routes; `apps/assets/service.js::capitalizeProjectCipAsset` implements sourced idempotent asset creation with no Assets outbox event; `src/app.js` injects the tenant Assets service. `test/integration/cross-module/projects-assets-cip-commissioning.test.js` proves the mounted lifecycle, duplicate/lost-response replay, restart, invalid WBS/project, rejection, stale source costs, scope mismatch and full Books WIP-to-fixed-asset reconciliation (CIP net 0, fixed-asset control +120000, one balanced journal, one asset, zero Assets outbox rows).
 
 ### Current implementation status — Receivables hand-off
 
@@ -117,7 +124,7 @@ Projects has a `linked_asset_id` field, and Assets can persist a `sourceProjectI
 ### 4.1 Core Inputs & Outputs
 
 - **Inputs:** Project headers (client/internal type, contract value, estimated total cost, start/target dates), WBS tree nodes, CapEx Gate evidence & approvals, time/material/subcontractor cost entries, and PoC/EVM period evaluation triggers.
-- **Outputs:** Budget-vs-actual WBS rollups, EVM metrics (CPI, SPI, EAC, PoC %), Books-facing idempotent `project.*` outbox events, and source-cost/CIP data that can support a future Assets commissioning packet. An automated CIP commissioning packet/hand-off to `Entry.Assets` is not currently emitted; see [#1114](https://github.com/chrissherlock/entry/issues/1114).
+- **Outputs:** Budget-vs-actual WBS rollups, EVM metrics (CPI, SPI, EAC, PoC %), Books-facing idempotent `project.*` outbox events, and the accepted approved-CIP commissioning request/approval/dispatch packet to `Entry.Assets` with one `PROJECT_ASSET_CAPITALIZED` Books transfer event (#1114).
 
 ### 4.2 Precision, Rounding & Period Lock
 
@@ -142,7 +149,7 @@ flowchart TD
     OUT1 --> EVAL{Client Contract<br/>EVM / PoC Run?}
     EVAL -->|Yes| POC[Calculate Cumulative PoC &<br/>Incremental Earned Revenue]
     POC --> OUT2[Enqueue project.revenue_recognized]
-    EVAL -.->|CIP Complete (target only;<br/>production hand-off not wired)| COMM[Future Assets Commissioning<br/>via #1114]
+    EVAL -.->|Approved CIP complete;<br/>#1114 commissioning| COMM[Assets Commissioning<br/>request → approve → dispatch]
 ```
 
 ### 4.4 Project Lifecycle State Machine (UML State Machine)
@@ -267,7 +274,7 @@ CIP commissioning to Assets and billable-WIP invoicing to Receivables remain sep
 |---|---|---|---|
 | Project/WBS cost entry and allocation to Books | Projects owns project/WBS attribution and local cost fact. | Books independently validates source posting/amount/scope and derives source-linked reclassification. | Mounted `PROJECT_COST_ALLOCATED` v2 producer/receiver path verified under #1181 AC-03.1/AC-03.3 in PR #1308. |
 | WIP / PoC revenue recognition | Projects owns the recognition decision/source facts and workpapers; Books owns journal derivation. | Books handles billable-WIP accumulation/release and PoC contract asset/liability journals; umbrella `PROJECT_WIP_RECOGNIZED` retired. | Mounted producer/receiver paths verified under #1181 AC-03.2/AC-03.4 in PR #1308. |
-| CIP commissioning / fixed-asset creation | Projects owns approved CIP/WBS source costs and commissioning approval; Assets owns fixed-asset identity/register and acceptance. | Assets creates the asset; Books handles the distinct accounting effect under its own controls. | No automatic Projects→Assets path; #1114. A test/manual API call is not a producer. |
+| CIP commissioning / fixed-asset creation | Projects owns approved CIP/WBS source costs and commissioning approval; Assets owns fixed-asset identity/register and acceptance. | Assets creates one sourced asset through `capitalizeProjectCipAsset`; Projects emits one `PROJECT_ASSET_CAPITALIZED` Books transfer. | Implemented in-process contract under #1114 AC-03.1/AC-04.1; mounted lifecycle, recovery and Books reconciliation tests pass with no double capitalization. |
 | Supplier invoice cost attribution | Payables owns supplier invoice and invoice-line identity/approval; Projects owns accepted WBS cost attribution and project treatment. | Projects receives the attributable source cost; Books remains authoritative for AP journal. | No line-level Payables→Projects path verified; #1115. |
 | Material request and actual consumption | Projects owns project/WBS demand; Stock owns inventory availability, physical issue and FIFO/WAC actual cost. | Stock validates/records issue and returns actual cost to Projects; Projects records WBS attribution. | Neither direction has a production adapter/source identity verified; #1116. |
 | Billable WIP invoicing | Projects owns billable source time/expense/milestone facts; Receivables owns customer invoice, tax and AR lifecycle. | Receivables creates invoice and returns authoritative invoice identity. | Current Projects `billUnbilledWip()` only changes local rows and stores a caller-supplied/default reference; no AR request/acknowledgement; #1117. |
@@ -278,7 +285,7 @@ CIP commissioning to Assets and billable-WIP invoicing to Receivables remain sep
 
 ### Books v1 event payload schema registrations (#1278)
 
-The Books receiver's immutable schema registrations for Projects are published in `src/models/shared/books-ledger-event-schemas/payroll-projects-investments-assets-operational.js`. The current producer-backed contracts are `PROJECT_COST_ALLOCATED` v2 (source-linked, currency, allocation identity/revision, optional correction link), `PROJECT_BILLABLE_WIP_ACCUMULATED` v1, `PROJECT_BILLABLE_WIP_RELEASED` v1 and `PROJECT_POC_REVALUED` v1. The v1 `PROJECT_COST_ALLOCATED` registration remains legacy compatibility only. `PROJECT_WIP_RECOGNIZED` is a retired receiver declaration; `PROJECT_ASSET_CAPITALIZED` remains `DECLARED_ONLY` under #1114. Registry tests verify exact immutable event/version pair selection and fail-closed rejection for unregistered pairs.
+The Books receiver's immutable schema registrations for Projects are published in `src/models/shared/books-ledger-event-schemas/payroll-projects-investments-assets-operational.js`. The current producer-backed contracts are `PROJECT_COST_ALLOCATED` v2 (source-linked, currency, allocation identity/revision, optional correction link), `PROJECT_BILLABLE_WIP_ACCUMULATED` v1, `PROJECT_BILLABLE_WIP_RELEASED` v1, `PROJECT_POC_REVALUED` v1 and `PROJECT_ASSET_CAPITALIZED` v1 (approved CIP commissioning transfer with project/commissioning/asset/source-cost facts). The v1 `PROJECT_COST_ALLOCATED` registration remains legacy compatibility only. `PROJECT_WIP_RECOGNIZED` is a retired receiver declaration. Registry tests verify exact immutable event/version pair selection and fail-closed rejection for unregistered pairs.
 
 ## 8. Permissions, Permission Sets, Capability Graph & Actor/Use-Case Diagram
 

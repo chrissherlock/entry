@@ -2494,7 +2494,16 @@ export function createLedgerEventsService(db, ledger) {
       eventType === 'PROJECT_ASSET_CAPITALIZED'
     ) {
       const debitAcc = resolveAssetsOwnedControl() || resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset'], /fixed|equipment|property|plant|asset/i, 'Fixed Asset Account');
-      const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset', 'liability'], /wip|work\s+in\s+progress|cash|bank|payable/i, 'WIP / Cash / Payable Account');
+      const projectCipAcc = eventType === 'PROJECT_ASSET_CAPITALIZED'
+        ? ledger.listAccounts(ledgerId).find((account) =>
+          !account.isArchived &&
+          account.type === 'asset' &&
+          account.isControlAccount &&
+          String(account.ownerModuleKey || '').toLowerCase() === 'entry.projects' &&
+          /project\s*(wip|cip)|work\s+in\s+progress|capital\s+work/i.test(`${account.code} ${account.name}`)
+        )
+        : null;
+      const creditAcc = projectCipAcc || resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset', 'liability'], /wip|work\s+in\s+progress|cash|bank|payable/i, 'WIP / Cash / Payable Account');
       return [
         { accountId: debitAcc.id, debit: amountDec, credit: '0' },
         { accountId: creditAcc.id, debit: '0', credit: amountDec },
@@ -3465,6 +3474,7 @@ export function createLedgerEventsService(db, ledger) {
         let novatedOpeningReversalData = null;
         let stockMovementReversalData = null;
         let stockCostRevaluationData = null;
+        let projectCipAssetData = null;
         let ruleDesc = '';
         const taxLineMetadata = [];
         const lineTaxAllocations = [];
@@ -4006,6 +4016,30 @@ export function createLedgerEventsService(db, ledger) {
           lines = buildPostingLinesForEvent(resolvedLedger.id, cleanType, payload, { entityId: cleanEntity, effectiveDate: validDate, eventVersion });
         }
 
+        if (cleanType === 'PROJECT_ASSET_CAPITALIZED') {
+          if (cleanSource !== 'entry.projects' || !verifiedModuleProducer) {
+            throw new LedgerError('PROJECT_ASSET_CAPITALIZED requires the signed Entry.Projects module producer identity.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });
+          }
+          const expectedTransferCents = parsePositiveCents(payload.amountCents, 'Project CIP transfer amount');
+          const debitLine = lines.find((line) => Number(line.debit || 0) > 0);
+          const creditLine = lines.find((line) => Number(line.credit || 0) > 0);
+          if (!debitLine || !creditLine || lines.length !== 2) {
+            throw new LedgerError('PROJECT_ASSET_CAPITALIZED requires one fixed-asset debit line and one project CIP credit line.', 422, 'PROJECT_ASSET_CAPITALIZED_LINES_INVALID', { nonRetryable: true });
+          }
+          projectCipAssetData = {
+            settlementContract: {
+              kind: 'PROJECT_CIP_ASSET_TRANSFER',
+              projectId: Number(payload.projectId),
+              assetId: Number(payload.assetId),
+              commissioningId: Number(payload.commissioningId),
+              amountCents: expectedTransferCents,
+              ledgerId: Number(resolvedLedger.id),
+              debitAccountId: Number(debitLine.accountId),
+              creditAccountId: Number(creditLine.accountId),
+            },
+          };
+        }
+
         const cleanDesc =
           String(description || '').trim().slice(0, 200) ||
           ruleDesc ||
@@ -4017,6 +4051,7 @@ export function createLedgerEventsService(db, ledger) {
           apSettlementData?.settlementContract ||
           apReturnData?.settlementContract ||
           providerPaymentData?.settlementContract ||
+          projectCipAssetData?.settlementContract ||
           null;
         const effectiveEntryDate = apReturnData ? apReturnData.postingDate : validDate;
         let journalEntry;

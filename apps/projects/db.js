@@ -98,6 +98,42 @@ export function ensureProjectsSchema(db) {
       correction_sequence   INTEGER NOT NULL DEFAULT 0,
       created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
+    CREATE TABLE IF NOT EXISTS project_cip_commissionings (
+      id                        INTEGER PRIMARY KEY AUTOINCREMENT,
+      project_id                INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      book_id                   TEXT NOT NULL DEFAULT 'default',
+      ledger_id                 INTEGER NOT NULL DEFAULT 1,
+      idempotency_key           TEXT NOT NULL UNIQUE,
+      request_hash              TEXT NOT NULL,
+      wbs_element_ids_json      TEXT NOT NULL DEFAULT '[]',
+      source_cost_entry_ids_json TEXT NOT NULL DEFAULT '[]',
+      source_cost_hash          TEXT NOT NULL,
+      source_cost_version       INTEGER NOT NULL,
+      total_cip_cents           INTEGER NOT NULL CHECK (total_cip_cents > 0),
+      currency                  TEXT NOT NULL DEFAULT 'AUD',
+      in_service_date           TEXT NOT NULL,
+      asset_name                TEXT NOT NULL,
+      asset_class               TEXT NOT NULL DEFAULT 'PPE',
+      asset_code                TEXT NOT NULL,
+      useful_life_months        INTEGER NOT NULL CHECK (useful_life_months > 0),
+      residual_value_cents      INTEGER NOT NULL DEFAULT 0,
+      status                    TEXT NOT NULL DEFAULT 'PENDING_APPROVAL'
+                                  CHECK (status IN ('PENDING_APPROVAL', 'APPROVED', 'COMMISSIONED', 'REJECTED')),
+      requested_by              TEXT NOT NULL,
+      requested_at              TEXT NOT NULL,
+      approved_by               TEXT,
+      approved_at               TEXT,
+      approval_notes            TEXT NOT NULL DEFAULT '',
+      rejected_by               TEXT,
+      rejected_at               TEXT,
+      rejection_reason          TEXT NOT NULL DEFAULT '',
+      assets_asset_id           INTEGER,
+      outbox_event_id           INTEGER,
+      attempts                  INTEGER NOT NULL DEFAULT 0,
+      last_error                TEXT NOT NULL DEFAULT '',
+      commissioned_at           TEXT,
+      created_at                TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
   `);
   const columnMigrations = [
     ['project_cost_entries', 'currency', "TEXT NOT NULL DEFAULT 'AUD'"],
@@ -126,6 +162,9 @@ export function ensureProjectsSchema(db) {
       ON project_cost_entries(idempotency_key) WHERE idempotency_key IS NOT NULL;
     CREATE UNIQUE INDEX IF NOT EXISTS idx_project_wip_workpapers_operation
       ON project_wip_workpapers(operation_identity, operation_revision);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_project_cip_active_commissioning
+      ON project_cip_commissionings(project_id)
+      WHERE status IN ('PENDING_APPROVAL', 'APPROVED', 'COMMISSIONED');
   `);
 }
 

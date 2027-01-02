@@ -24,7 +24,7 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
 
-export function createProjectsApp({ express, dataDir, inMemory = false, resolveSystemSlug, requireAuth, requireAppAccess = null, requireSubrole = null, requireCapabilityNode = null, getLedgerId, resolveModuleGuid = (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: Boolean(req?.system?.erpGuid) }) } = {}) {
+export function createProjectsApp({ express, dataDir, inMemory = false, resolveSystemSlug, requireAuth, requireAppAccess = null, requireSubrole = null, requireCapabilityNode = null, resolveAssetsService = null, getLedgerId, resolveModuleGuid = (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: Boolean(req?.system?.erpGuid) }) } = {}) {
   const router = express.Router();
   const dbCache = new Map();
 
@@ -143,6 +143,85 @@ export function createProjectsApp({ express, dataDir, inMemory = false, resolveS
         actor: req.user,
       });
       res.status(201).json(result);
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/cip-commissionings', authMw, (req, res) => {
+    try {
+      res.json({
+        commissionings: getContext(req).service.listCipCommissionings({
+          projectId: req.query.projectId || null,
+        }),
+      });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/projects/:id/cip-commissionings', authMw, (req, res) => {
+    try {
+      const body = req.body ?? {};
+      let ledgerId = 1;
+      if (typeof getLedgerId === 'function') {
+        const authorized = Number(getLedgerId(req));
+        if (!Number.isSafeInteger(authorized) || authorized <= 0) {
+          return res.status(403).json({ error: 'An authorized ledger context is required for CIP commissioning.', code: 'PROJECTS_COMMISSIONING_LEDGER_REQUIRED' });
+        }
+        if (body.ledgerId !== undefined && Number(body.ledgerId) !== authorized) {
+          return res.status(403).json({ error: 'The requested ledger scope is not authorized for CIP commissioning.', code: 'PROJECTS_COMMISSIONING_LEDGER_FORBIDDEN' });
+        }
+        ledgerId = authorized;
+      } else if (body.ledgerId !== undefined && body.ledgerId !== null) {
+        ledgerId = Number(body.ledgerId);
+      }
+      const result = getContext(req).service.requestCipCommissioning({
+        ...body,
+        projectId: req.params.id,
+        ledgerId,
+        idempotencyKey: req.headers['idempotency-key'] || body.idempotencyKey || '',
+        actor: req.user,
+      });
+      res.status(201).json(result);
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/cip-commissionings/dispatch', authMw, (req, res) => {
+    try {
+      const assetsService = typeof resolveAssetsService === 'function' ? resolveAssetsService(req) : null;
+      if (!assetsService || typeof assetsService.capitalizeProjectCipAsset !== 'function') {
+        return res.status(503).json({ error: 'The tenant Entry.Assets service is unavailable.', code: 'ASSETS_COMMISSIONING_SERVICE_UNAVAILABLE' });
+      }
+      res.json(getContext(req).service.dispatchCipCommissionings(assetsService, { actor: req.user }));
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/cip-commissionings/:id/approve', authMw, (req, res) => {
+    try {
+      const result = getContext(req).service.approveCipCommissioning({
+        commissioningId: req.params.id,
+        approvedBy: req.user?.username || req.user?.id || '',
+        notes: req.body?.notes || '',
+      });
+      res.json(result);
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/cip-commissionings/:id/reject', authMw, (req, res) => {
+    try {
+      const result = getContext(req).service.rejectCipCommissioning({
+        commissioningId: req.params.id,
+        rejectedBy: req.user?.username || req.user?.id || '',
+        reason: req.body?.reason || req.body?.notes || '',
+      });
+      res.json(result);
     } catch (err) {
       handleError(res, req, err);
     }

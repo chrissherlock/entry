@@ -40,6 +40,12 @@ const producerPayloads = {
     contractAssetCents: 40000, contractLiabilityCents: 0, currency: 'AUD',
     effectiveDate: '2026-12-31', valuationRevision: 1, operationIdentity: 'poc-op-1',
   },
+  PROJECT_ASSET_CAPITALIZED: {
+    projectId: 12, commissioningId: 5, assetId: 71, amountCents: 120000, costCents: 120000,
+    currency: 'AUD', inServiceDate: '2026-12-31', assetClass: 'PPE', assetCode: 'CIP-26-L4',
+    sourceProjectId: 12, sourceCostVersion: 91, sourceCostHash: 'a'.repeat(64),
+    sourceCostEntryIds: [91], wbsElementIds: [44],
+  },
   'investment.trade_buy': {
     tradeId: 31, securityId: 7, side: 'BUY', amountCents: 10000, costBasisCents: 10000,
   },
@@ -72,7 +78,6 @@ const producerPayloads = {
 
 const declaredOnly = [
   'PROJECT_WIP_RECOGNIZED',
-  'PROJECT_ASSET_CAPITALIZED',
   'INVESTMENT_TRADE_SETTLED',
   'investment.dividend_received',
   'investment.realized_gain',
