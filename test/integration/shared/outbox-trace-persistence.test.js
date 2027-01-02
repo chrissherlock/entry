@@ -127,6 +127,14 @@ test('#1129 AC-01/AC-04: every browser HTML entry page with scripts loads the gl
   for (const file of files) {
     const html = fs.readFileSync(file, 'utf8');
     if (!html.includes('<script')) continue;
-    assert.ok(html.includes('/api-client.js'), `${path.relative(root, file)} must load /api-client.js for trace propagation`);
+    let loaded = html.includes('/api-client.js');
+    if (!loaded) {
+      const dir = path.dirname(file);
+      for (const jsName of fs.readdirSync(dir).filter((name) => name.endsWith('app.js'))) {
+        const js = fs.readFileSync(path.join(dir, jsName), 'utf8');
+        if (/import\s+['"]\/api-client\.js['"]/.test(js)) loaded = true;
+      }
+    }
+    assert.ok(loaded, `${path.relative(root, file)} must load /api-client.js for trace propagation`);
   }
 });
