@@ -12,7 +12,7 @@ These instructions apply to every agent and contributor in this repository. Keep
 6. **Keep records consistent.** When the task includes GitHub work, reconcile issue acceptance gates, parent/ancestor tracking, PRs, commits and CI evidence. Do not claim an issue or gate is complete until its stated conditions are met.
 7. **Stop at the completion boundary.** Once the requested outcome and required verification are complete, perform only the necessary close-out work. Report residual limitations and stop.
 
-The detailed scope and authority rules are mandatory for every substantive task. Read [Agent scope and delegated authority](.agent/rules/agent-scope-and-authority.md) before work.
+The detailed scope and authority rules are mandatory for every substantive task. Read [Agent scope and delegated authority](.agent/rules/agent-scope-and-authority.md) before work. When creating, reviewing or changing a specification, also follow the [Specification Authority and Conformance Standard](docs/specs/specification-authority-standard.md) and its subject-specific standard.
 
 ## Progressive disclosure: load the relevant rules
 
@@ -26,6 +26,7 @@ Read the linked file before starting work in its domain. Read more than one file
 | Module architecture, accounting authority, cross-module integration, event/API contracts, UX architecture or security architecture | [Architecture and cross-module contracts](.agent/rules/architecture-and-cross-module-contracts.md) |
 | Implementation, refactoring, test design, CI, release gates or repository maintenance | [Engineering and testing](.agent/rules/engineering-and-testing.md) |
 | Documentation, user-facing text, error messages, help content or AI directives | [Technical writing standard](.agent/rules/technical-writing.md) |
+| Create, review or change a specification | [Specification Authority and Conformance Standard](docs/specs/specification-authority-standard.md) and the applicable subject-specific standard |
 
 ## Conflict and precedence
 

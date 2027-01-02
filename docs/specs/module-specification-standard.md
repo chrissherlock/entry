@@ -24,6 +24,8 @@ Every module specification in [`docs/specs/modules/`](modules/README.md) serves 
 
 ## 2. Specification Philosophy: Complete, Fully Featured Target Contract
 
+This standard implements the repository-wide [Specification Authority and Conformance Standard](specification-authority-standard.md). A module specification is a normative engineering requirements contract for the complete target module. It MUST define required behaviour independently of current implementation status. Current implementation status belongs in linked conformance and implementation records.
+
 Every module specification in `docs/specs/modules/` **MUST** describe the **complete, fully featured, production-grade module** — everything required for the module to be fully functional end-to-end across domain logic, accounting, database schema, APIs, permissions, SoD, jurisdictions, and v2.0 "Daintree" UI/UX:
 
 - **Specify the full target behaviour cleanly:** Include every workflow, table, endpoint, posting rule, wireframe, and form contract required for a fully featured module, **including capabilities not yet implemented in code**.

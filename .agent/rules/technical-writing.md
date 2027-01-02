@@ -1,6 +1,6 @@
 # Technical writing standard
 
-Load this file when editing documentation, user-facing text, error messages, help content or AI directives.
+Load this file when editing documentation, user-facing text, error messages, help content or AI directives. For specification work, also read [Specification Authority and Conformance Standard](../../docs/specs/specification-authority-standard.md) and the applicable subject-specific standard.
 
 <!-- ste-writing:start -->
 ## 10. Simplified Technical English writing standard (80% target)
