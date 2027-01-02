@@ -571,3 +571,10 @@ The earlier audit's 21 non-conformant count is stale. The overall non-conformanc
 ### 13.5 Audit limitation
 
 This refresh inspected current-main source, route-policy architecture, the conformance specification and issue states. It did not execute application test suites or re-run the route-authority contract test. The identified tautological assertion therefore remains a source-review finding, not a reproduced failing test.
+
+
+## 14. CPA curriculum issue crosswalk
+
+The course/topic-to-issue mapping is now published in [CPA Curriculum Capability Crosswalk](cpa-capability-crosswalk.md). It uses the supplied CPA map, records candidate module AC owners and defect-level issues #1391–#1404, and distinguishes ERP product gaps from academic/CPA education requirements.
+
+This is a preliminary crosswalk: the source CPA map is pinned to `fb9cbeed`, whereas this audit is pinned to current main `2300ccb`. Exact AC coverage has not yet been verified row by row. [#1330](https://github.com/chrissherlock/entry/issues/1330) remains open at 0/5 gates; no issue in the coordination workstream is marked complete by publishing the preliminary crosswalk.
