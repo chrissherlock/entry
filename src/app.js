@@ -897,12 +897,14 @@ export function createApp(dbOrCatalog, options = {}) {
     visit(body);
     return { eventId, journalEntryId };
   }
-  function withBusinessActionContext(req, next) {
+  function withBusinessActionContext(req, res, next) {
     if (req._businessActionContextApplied) return next();
     req._businessActionContextApplied = true;
     const method = String(req.method || '').toUpperCase();
-    const path = String(req.path || req.originalUrl || '').split('?')[0];
-    if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) || !path.startsWith('/api/v1/') || path.startsWith('/api/v1/auth/')) {
+    const path = String(req.originalUrl || req.path || '').split('?')[0];
+    const isCoreApiPath = path.startsWith('/api/v1/');
+    const isModuleApiPath = /^\/(?:leases|leasing|treasury|loans|stock|payroll|payables|receivables|tax|projects|investments|assets)\/api\/v1(?:\/|$)/.test(path);
+    if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) || (!isCoreApiPath && !isModuleApiPath) || path.startsWith('/api/v1/auth/')) {
       return next();
     }
     const registryDb = resolveBusinessActionDb(req);
@@ -1085,7 +1087,7 @@ export function createApp(dbOrCatalog, options = {}) {
     if (req.sessionMode === 'token') {
       requestTracing.setContext({ actorId: req.user.id ?? req.user.userId ?? null, duty: req.user.activeDuty ?? req.user.duty ?? null });
       requestTracing.record('auth.request.authorized', { sessionMode: 'token' });
-      withBusinessActionContext(req, next);
+      withBusinessActionContext(req, res, next);
       return;
     }
     if (isMultiDb) {
@@ -1096,7 +1098,7 @@ export function createApp(dbOrCatalog, options = {}) {
         duty: req.user.activeDuty ?? req.user.duty ?? null,
       });
       requestTracing.record('auth.request.authorized', { sessionMode: req.sessionMode || 'system' });
-      withBusinessActionContext(req, next);
+      withBusinessActionContext(req, res, next);
       return;
     }
     requestTracing.setContext({
@@ -1104,7 +1106,7 @@ export function createApp(dbOrCatalog, options = {}) {
       actorId: req.user.id ?? req.user.userId ?? null, duty: req.user.activeDuty ?? req.user.duty ?? null,
     });
     requestTracing.record('auth.request.authorized', { sessionMode: req.sessionMode || 'session' });
-    return withBusinessActionContext(req, next);
+    return withBusinessActionContext(req, res, next);
   }
 
   function requirePermission(permission) {
