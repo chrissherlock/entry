@@ -1,0 +1,22 @@
+/** Module-owned route authority policy (#1137). */
+export const MODULE_ROUTE_RULES = Object.freeze([
+  Object.freeze({ method: 'GET', path: '/api/v1/projects', pattern: "^/api/v1/projects$", node: 'projects:project:read' }),
+  Object.freeze({ method: 'GET', path: '/api/v1/reconciliation/control-balances', pattern: "^/api/v1/reconciliation/control-balances$", node: 'projects:project:read' }),
+  Object.freeze({ method: 'POST', path: '/api/v1/projects', pattern: "^/api/v1/projects$", node: 'projects:entry:create' }),
+  Object.freeze({ method: 'POST', path: '/api/v1/projects/:id/wbs', pattern: "^/api/v1/projects/[^/]+/wbs$", node: 'projects:entry:create' }),
+  Object.freeze({ method: 'POST', path: '/api/v1/wbs/:id/approve-capex-gate', pattern: "^/api/v1/wbs/[^/]+/approve-capex-gate$", node: 'projects:entry:approve' }),
+  Object.freeze({ method: 'POST', path: '/api/v1/projects/:id/costs', pattern: "^/api/v1/projects/[^/]+/costs$", node: 'projects:entry:create' }),
+  Object.freeze({ method: 'POST', path: '/api/v1/projects/:id/wip/accumulate', pattern: "^/api/v1/projects/[^/]+/wip/accumulate$", node: 'projects:entry:create' }),
+  Object.freeze({ method: 'POST', path: '/api/v1/projects/:id/wip/release', pattern: "^/api/v1/projects/[^/]+/wip/release$", node: 'projects:entry:create' }),
+  Object.freeze({ method: 'POST', path: '/api/v1/projects/:id/poc/revalue', pattern: "^/api/v1/projects/[^/]+/poc/revalue$", node: 'projects:entry:create' }),
+  Object.freeze({ method: 'POST', path: '/api/v1/projects/:id/evm-poc', pattern: "^/api/v1/projects/[^/]+/evm-poc$", node: 'projects:entry:create' }),
+  Object.freeze({ method: 'GET', path: '/api/v1/outbox', pattern: "^/api/v1/outbox$", node: 'projects:outbox:read' }),
+  Object.freeze({ method: 'POST', path: '/api/v1/outbox/dispatch', pattern: "^/api/v1/outbox/dispatch$", node: 'projects:outbox:release' }),
+  Object.freeze({ method: 'POST', path: '/api/v1/projects/:id/quote', pattern: "^/api/v1/projects/[^/]+/quote$", node: 'projects:entry:create' }),
+  Object.freeze({ method: 'POST', path: '/api/v1/projects/:id/time-entries', pattern: "^/api/v1/projects/[^/]+/time-entries$", node: 'projects:entry:create' }),
+  Object.freeze({ method: 'POST', path: '/api/v1/projects/:id/billable-expenses', pattern: "^/api/v1/projects/[^/]+/billable-expenses$", node: 'projects:entry:create' }),
+  Object.freeze({ method: 'POST', path: '/api/v1/projects/:id/bill-wip', pattern: "^/api/v1/projects/[^/]+/bill-wip$", node: 'projects:entry:create' }),
+  Object.freeze({ method: 'GET', path: '/api/v1/projects/:id/profitability', pattern: "^/api/v1/projects/[^/]+/profitability$", node: 'projects:project:read' }),
+  Object.freeze({ method: 'GET', path: '/api/v1/config', pattern: "^/api/v1/config$", node: 'projects:project:read' }),
+  Object.freeze({ method: 'PUT', path: '/api/v1/config', pattern: "^/api/v1/config$", node: 'projects:entry:create' }),
+]);

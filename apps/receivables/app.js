@@ -1,6 +1,8 @@
 /**
  * Entry.Receivables Express application (`apps/receivables/app.js`).
  */
+import { createModuleRouteAuthority } from '../../src/middleware/module-route-authority.js';
+import { MODULE_ROUTE_RULES } from './route-authority.js';
 import path from 'node:path';
 import { createModuleMutationAuditMiddleware } from '../../src/models/shared/module-audit-adapter.js';
 import { resolveTrustedProducerModuleGuid } from '../../src/models/shared/producer-module-identity.js';
@@ -25,7 +27,7 @@ export function createReceivablesApp({
   resolveSystemSlug,
   requireAuth,
   requireAppAccess = null,
-  requireSubrole = null,
+  requireSubrole = null, requireCapabilityNode = null,
   getLedgerId = null,
   resolveModuleGuid = (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: Boolean(req?.system?.erpGuid) }),
   resolveEntryLedger = null,
@@ -252,6 +254,9 @@ export function createReceivablesApp({
     moduleKey: 'entry.books.ar',
     getDb: (req) => getContext(req).receivablesDb,
   }));
+  if (typeof requireCapabilityNode === 'function') {
+    router.use(createModuleRouteAuthority({ moduleKey: 'entry.books.ar', rules: MODULE_ROUTE_RULES, requireCapabilityNode }));
+  }
 
   router.get('/api/v1/workbench/capabilities', (req, res) => {
     res.json({

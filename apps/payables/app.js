@@ -2,6 +2,8 @@
  * Entry.Payables Express Router (`apps/payables/app.js`).
  */
 
+import { createModuleRouteAuthority } from '../../src/middleware/module-route-authority.js';
+import { MODULE_ROUTE_RULES } from './route-authority.js';
 import path from 'node:path';
 import { createModuleMutationAuditMiddleware } from '../../src/models/shared/module-audit-adapter.js';
 import { resolveTrustedProducerModuleGuid } from '../../src/models/shared/producer-module-identity.js';
@@ -27,7 +29,7 @@ export function createPayablesApp({
   resolveSystemSlug,
   requireAuth,
   requireAppAccess = null,
-  requireSubrole = null,
+  requireSubrole = null, requireCapabilityNode = null,
   getLedgerId,
   resolveModuleGuid = (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: Boolean(req?.system?.erpGuid) }),
 } = {}) {
@@ -113,6 +115,9 @@ export function createPayablesApp({
     moduleKey: 'entry.books.ap',
     getDb: (req) => getContext(req).payablesDb,
   }));
+  if (typeof requireCapabilityNode === 'function') {
+    router.use(createModuleRouteAuthority({ moduleKey: 'entry.books.ap', rules: MODULE_ROUTE_RULES, requireCapabilityNode }));
+  }
 
   router.get('/api/v1/suppliers', authMw, (req, res) => {
     try {

@@ -7,6 +7,8 @@
  * writing to Entry's ledger tables.
  */
 
+import { createModuleRouteAuthority } from '../../src/middleware/module-route-authority.js';
+import { MODULE_ROUTE_RULES } from './route-authority.js';
 import path from 'node:path';
 import { createModuleMutationAuditMiddleware } from '../../src/models/shared/module-audit-adapter.js';
 import { fileURLToPath } from 'node:url';
@@ -71,6 +73,7 @@ export function createLoanApp({
   requirePermission,
   requireSubrole,
   requireAppAccess,
+  requireCapabilityNode = null,
   getLedgerId,
   resolveModuleGuid = null,
   fetchImpl = globalThis.fetch,
@@ -148,6 +151,9 @@ export function createLoanApp({
     resolveAudit,
     getLedgerId,
   }));
+  if (typeof requireCapabilityNode === 'function') {
+    router.use(createModuleRouteAuthority({ moduleKey: 'entry.loan', rules: MODULE_ROUTE_RULES, requireCapabilityNode }));
+  }
 
   router.use('/api/v1', async (req, res, next) => {
     const path = String(req.path || '');

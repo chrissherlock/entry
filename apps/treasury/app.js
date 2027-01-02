@@ -8,6 +8,8 @@
  * dispatch to `Entry.Books`, and `control-reconciliation 1.1`.
  */
 
+import { createModuleRouteAuthority } from '../../src/middleware/module-route-authority.js';
+import { MODULE_ROUTE_RULES } from './route-authority.js';
 import path from 'node:path';
 import { createModuleMutationAuditMiddleware } from '../../src/models/shared/module-audit-adapter.js';
 import { resolveTrustedProducerModuleGuid } from '../../src/models/shared/producer-module-identity.js';
@@ -35,7 +37,7 @@ export function createTreasuryApp({
   resolveSystemSlug,
   requireAuth,
   requireAppAccess = null,
-  requireSubrole = null,
+  requireSubrole = null, requireCapabilityNode = null,
   getLedgerId,
   resolveModuleGuid = (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: Boolean(req?.system?.erpGuid) }),
   requestTracing = null,
@@ -268,6 +270,9 @@ export function createTreasuryApp({
   });
 
   router.use('/api/v1', authMw, appAccessMw, moduleAuditMw);
+  if (typeof requireCapabilityNode === 'function') {
+    router.use(createModuleRouteAuthority({ moduleKey: 'entry.treasury', rules: MODULE_ROUTE_RULES, requireCapabilityNode }));
+  }
 
   router.get('/api/v1/accounts', authMw, (req, res) => {
     try {

@@ -1519,6 +1519,37 @@ export function createApp(dbOrCatalog, options = {}) {
     };
   };
 
+  const requireCapabilityNode = (capabilities, { allowAdminDuty = false, denialCode = 'MISSING_CAPABILITY' } = {}) => {
+    const required = Array.isArray(capabilities) ? capabilities.filter(Boolean) : [capabilities].filter(Boolean);
+    if (required.length === 0) throw new Error('requireCapabilityNode requires at least one canonical capability node.');
+    return (req, res, next) => {
+      if (!req.user) return res.status(401).json({ error: 'Authentication required.', code: 'UNAUTHENTICATED' });
+      const resolved = resolveRequestCapabilities(req) || {};
+      const activeDuty = String(resolved.activeDuty || req.user.activeDuty || 'operational').toLowerCase();
+      if (allowAdminDuty && activeDuty === 'admin' && (req.user.hasAdminDuty || req.user.role === 'admin' || req.user.isAdmin)) {
+        return next();
+      }
+      const capSet = new Set(Array.isArray(resolved.capabilities) ? resolved.capabilities : []);
+      if (required.some((node) => capSet.has(node))) return next();
+      if (capSet.size === 0) {
+        return res.status(403).json({
+          error: 'Module access is not granted for this actor.',
+          code: 'APP_ACCESS_DENIED',
+        });
+      }
+      const prefix = String(required[0] || '').split(':')[0] + ':';
+      const hasModuleWrite = [...capSet].some((cap) => String(cap).startsWith(prefix) && /:(create|write|manage|approve|release|draft|delete)$/.test(String(cap)));
+      const effectiveDenialCode = ['GET', 'HEAD'].includes(req.method)
+        ? 'MISSING_SUBROLE'
+        : (hasModuleWrite ? 'DOMAIN_ROLE_FORBIDDEN' : 'MODULE_WRITE_FORBIDDEN');
+      return res.status(403).json({
+        error: `Insufficient authority. Requires canonical capability: ${required.join(' or ')}.`,
+        code: effectiveDenialCode,
+        requiredCapabilities: required,
+      });
+    };
+  };
+
   app.get('/api/v1/me/capabilities', requireAuth, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const resolved = resolveRequestCapabilities(req);
@@ -2716,6 +2747,7 @@ export function createApp(dbOrCatalog, options = {}) {
     requireAuth,
     requirePermission,
     requireSubrole,
+    requireCapabilityNode,
     requireAppAccess,
     verifyContextToken: (token) => sharedIdentity.verifyContextToken(token),
     resolveTenantErpGuid: (req) => {
