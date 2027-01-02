@@ -233,7 +233,7 @@ The current-main refresh adds module-owned action-authority policy files and rou
 
 ### Financial reporting standards and statutory compliance
 
-Entry's own [IFRS & AASB Conformance Specification](../specs/ifrs-and-aasb-conformance.md), tracked by [#1337](https://github.com/chrissherlock/entry/issues/1337), explicitly states that Entry is **not currently conformant with IFRS or AASB** at its declared `631c85a4` baseline. It records 0 standards complete, 17 partial, 23 non-conformant and 14+ requiring scope decisions.
+Entry's own [IFRS & AASB Conformance Register](../specs/ifrs-and-aasb-conformance.md), tracked by [#1337](https://github.com/chrissherlock/entry/issues/1337), explicitly states that Entry is **not currently conformant with IFRS or AASB** at its declared `631c85a4` baseline. It records 0 standards complete, 17 partial, 23 non-conformant and 14+ requiring scope decisions.
 
 This is a material competitive gap against a mature financial ERP proposition. Entry's Australian SME positioning is particularly affected because AASB 1053/1057 reporting tiers and AASB 1060 Tier 2 Simplified Disclosures are classified as non-conformant in the current specification. Other major gaps include financial-statement presentation, deferred tax, revenue recognition, consolidation, financial instruments, foreign currency and inventory NRV.
 
