@@ -32,7 +32,7 @@ These findings are not a complete audit verdict for every document. The inventor
 | Severity | HIGH |
 | Disposition | Confirmed defect |
 | Affected area | Architecture decision authority, cross-reference integrity, security and domain governance |
-| Existing owner | No existing issue found in the targeted open-issue search; create a dedicated remediation issue |
+| Existing owner | [ #1442 — Assign unique permanent identifiers to all architecture decision records](https://github.com/chrissherlock/entry/issues/1442) |
 | Baseline | `b2aea848b3662793c02395f1c115ec2dc0a8059e` |
 
 **Evidence**
@@ -187,6 +187,52 @@ The completed folder name communicates delivery lifecycle, not necessarily wheth
 
 Review each historical plan, identify its current authority relationship, preserve unique rationale, and label it as historical/companion/superseded where appropriate. Link it to the current canonical document and do not delete it merely because it is old.
 
+
+### F-1432-007 — Canonical module specifications lack a consistent stable requirement-ID scheme
+
+| Attribute | Value |
+|---|---|
+| Severity | HIGH |
+| Disposition | Confirmed traceability defect |
+| Affected area | All 12 canonical module specifications, conformance mapping, workflow and UX traceability |
+| Existing owner | #1435 (module specification completion), #1439 (end-to-end requirement traceability) |
+
+**Evidence**
+
+The Specification Authority and Conformance Standard §4 requires unique, stable requirement identifiers. A pattern review of all 12 canonical module specification files found no consistent requirement-ID scheme. The search checked common requirement namespaces such as REQ, FR, NFR, SEC, ACC, BR, WF, UX, DATA and API. Isolated identifiers such as `INV-44`, `INV-001` and `INV-2026` occur in Books, Payables and Receivables material, but they are not a coherent module requirement catalogue.
+
+**Why this is a defect**
+
+Without stable requirement IDs, module requirements cannot be reliably traced to architecture decisions, workflows, UI interactions, implementation issues and verification evidence. Section numbering and prose references are not a durable substitute for requirement identity.
+
+**Required disposition**
+
+#1435 must introduce a consistent requirement-ID scheme for normative module requirements and apply it without changing requirement meaning. #1439 must define the cross-document traceability model and populate requirement-to-workflow/UI/implementation/test links. Preserve IDs across edits and moves. Do not assign IDs to implementation observations as if they were normative requirements.
+
+### F-1432-008 — Jurisdiction support and verification status are mixed into a scope document without a clear conformance boundary
+
+| Attribute | Value |
+|---|---|
+| Severity | MEDIUM |
+| Disposition | Confirmed document-role ambiguity |
+| Affected area | Tax jurisdiction scope, external obligations, module applicability and conformance evidence |
+| Existing owner | #1433 (capability/jurisdiction catalogue), #1436 (conformance status reconciliation) |
+
+**Evidence**
+
+`docs/specs/tax-jurisdictions-spec.md` is titled "Supported Tax Jurisdictions, Presets & Test Vectors". Its first section combines jurisdiction scope, tax presets and status values such as `Verified` and `Configurable (unverified for statutory filing)`. It lists Australia, United Kingdom, United States and Custom/Other, while the Module Specification Standard §4 §3 also names NZ and EU as jurisdictional behaviour to specify.
+
+The tax document does not establish a clear per-claim source commit, exact verification run and evidence link for each `Verified` status in the opening matrix.
+
+**Why this is a defect**
+
+Approved jurisdiction scope, normative tax behaviour and current implementation/conformance status are different concerns. Combining them makes it unclear whether a jurisdiction is an approved Entry commitment, a configurable capability, an implementation claim or a statutory-compliance assertion.
+
+**Required disposition**
+
+#1433 must establish the approved jurisdiction/entity/edition applicability catalogue and trace authoritative obligations. #1436 must move implementation support and verification status into a dated conformance record with exact evidence. The normative tax specification must retain complete target requirements only for approved scope and explicit deferrals.
+
+
 ## 3. Structural review of canonical module specifications
 
 The 12 canonical files listed by `docs/specs/modules/README.md` were checked for the Module Specification Standard's visible structural baseline.
@@ -234,7 +280,7 @@ This is a structural check only. It does not assign COMPLIANT status to any modu
 | Audit method | Drafted and reviewed against representative document types |
 | Markdown candidate enumeration | Complete for the baseline Git tree: 286 files |
 | Non-Markdown candidate enumeration | Initial path-based set: 43 files |
-| Total candidate records | 329 |
+| Total candidate records | 356 |
 | Exact content-derived titles / declared authority / ownership | Incomplete |
 | Machine-readable registry and contract content review | Incomplete |
 | Full ADR review and decision-reference validation | Incomplete |
