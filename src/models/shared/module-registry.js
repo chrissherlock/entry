@@ -144,6 +144,7 @@ const MODULE_IDENTITY_REGISTRY = Object.freeze({
     capabilities: Object.freeze([
       'subledger.loan',
       'control-account.owner',
+      'control-reconciliation:1.1',
       'outbox.publisher',
     ]),
     legacyAliases: Object.freeze([
@@ -414,11 +415,20 @@ const MODULE_GOVERNANCE = Object.freeze({
     runtimeFactory: 'createLoanApp',
     runtimeVariable: 'loanApp',
     capabilityCompleteness: Object.freeze({
-      status: 'partial',
+      status: 'implemented',
       source: 'docs/specs/accounting-posting-rules-register.md',
-      scope: 'Loan facilities, interest, repayments and lender reconciliation.',
+      scope: 'Loan facilities, interest, repayments, lender reconciliation, AASB 9 modification, disclosures, scoped control balances and Books posting contracts.',
     }),
-    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+    verification: Object.freeze({
+      status: 'verified',
+      evidence: Object.freeze([
+        'docs/specs/modules/entry-loan.md',
+        'test/integration/modules/loans/loan-audit-service.test.js',
+        'test/integration/modules/loans/loan-remediation-tier1.test.js',
+        'test/integration/cross-module/loan-books-posting-contract.test.js',
+        'test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js',
+      ]),
+    }),
   },
   'entry.stock': {
     apiVersion: 'v1',
