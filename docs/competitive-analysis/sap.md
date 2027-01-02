@@ -132,3 +132,43 @@ Do not create new remediation issues from this assessment until each proposed ga
 | Date | Change |
 |---|---|
 | 2027-01-02 | Initial SAP portfolio-level comparison created. Feature-level Entry verification remains outstanding. |
+
+
+## 9. Entry source-backed capability assessment
+
+The shared [Entry source-backed capability audit](entry-capability-audit.md) is the authoritative Entry evidence baseline for this comparison. It is pinned to main commit `f3b3719772f9bbb85b0c4cf477232ca6c6b4715e` (2 January 2027).
+
+The current registry records 13 canonical identity/governance entries: Entry.Core, Books and eleven operational domains. Only Stock and Loans are currently classified as implemented/verified at module level; the other eleven entries are partial/unverified. This does not mean only two domains have working features: Books, AR, AP, Treasury, Assets, Projects, Payroll, Leases, Investments and Tax all have concrete source-backed workflows and test inventories, but their full module scope is not verified.
+
+### Revised interpretation of the major SAP comparisons
+
+| SAP capability family | Entry evidence | Correct competitive interpretation |
+|---|---|---|
+| Finance and GL | Books journal commands, ledger integrity, periods, tax, FX, statements and posting rules; registry partial/unverified; #1029 | Meaningful financial core, not yet a claim of complete SAP Finance / close / consolidation parity |
+| AP and spend | Payables supplier matching, invoice posting and Treasury handoff; settlement seam remains; #1030 | P2P foundation, not strategic sourcing, supplier networks or complete payment factory |
+| AR and customer management | Receivables invoice, adjustment, receipt, application, credit/collections foundations; #1031 | O2C subledger foundation, not SAP Sales/Service/Marketing/Commerce parity |
+| Treasury | Statement import/reconciliation, cash balances, selected payments and event posting; AP settlement callbacks partly incomplete; #1032 | Useful cash-management foundation, not global liquidity, risk and bank connectivity breadth |
+| Inventory / warehouse | Stock is implemented/verified in its stated scope: FIFO/WAC, warehouse/UoM, landed cost, stocktake and Books tie-out; #1036 | Strongest direct SAP SCM overlap; still not manufacturing, MRP, EWM-scale orchestration or transportation planning |
+| Assets / EAM | Assets register, depreciation and disposal; #1038 | Fixed-asset accounting, not enterprise maintenance, work orders or asset performance management |
+| Projects | WBS, job costing, time/expense, WIP and PoC foundations; #1039 | Project accounting, not full SAP PS/PPM or resource-staffing breadth |
+| HCM | Payroll gross-to-net and Books posting; #1035 | Payroll is not core HR, talent, recruiting, learning or workforce planning |
+| Loans and leases | Loans implemented/verified within specialist servicing scope; Leases partial/unverified; #1033/#1034 | Meaningful specialist domains, not a universal banking or global lease-administration suite |
+| Investments and Tax | Stage 1 trade/tax-lot workflows; selected Australian workpapers and statutory calculations; #1040/#1037 | Specialist coverage; corporate actions, global tax and enterprise regulatory breadth remain gaps |
+| Platform / integration | Module GUIDs, scoped identities, signed producer dispatch, API/event contracts and outbox recovery; Core partial/unverified; #1329 | Strong architectural foundations, but not SAP BTP ecosystem breadth; audit/provenance and conformance still have explicit owners |
+
+### Material SAP gaps confirmed by the repository map
+
+The reviewed canonical module registry, 12 module specifications, app inventory and feature guide do not establish native Entry equivalents for:
+- Enterprise manufacturing execution, MRP, production planning and quality management.
+- Advanced transportation management and global logistics network.
+- Full strategic sourcing and supplier lifecycle/network management.
+- Full HCM and talent management.
+- Full CRM, marketing automation, commerce and customer service.
+- Enterprise data fabric/warehouse and broad AI-agent platform.
+- SAP-scale industry solutions and sustainability management.
+
+Treat these as **absent from the current product map**, not automatically as approved Entry roadmap requirements. Decide native, integrate, partner, defer or exclude based on Entry's target customers.
+
+### Evidence and limits
+
+The detailed source paths, test references, event/receiver-only distinctions and current issue ownership are in [entry-capability-audit.md](entry-capability-audit.md). The test inventory was inspected but tests were not re-executed as part of this audit. Do not claim fresh test execution or production certification.
