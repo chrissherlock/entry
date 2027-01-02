@@ -78,3 +78,5 @@ The target design must require explicit production secret provisioning, separate
 ## Additional source finding — Books→Leasing remote query and key fallback
 
 The Books→Leasing remote reconciliation path in `src/app.js::fetchSubledgerBalances` forwards incoming `Authorization` and `Cookie` headers to a configured trusted Leasing URL; #1104 must define the exact caller/delegation/audience semantics for that path. Separately, the `erp2` signer fallback described above must be removed from production trust. Both are source findings only; deployment environment values and runtime behaviour remain unverified.
+
+**Implementation update (#1104/#1132):** production `erp2` and module-dispatch key provisioning now fail closed on missing, weak, source-known and shared material; `src/index.js` calls `assertProductionSecretProvisioning()`, and #1132 added configuration API secret rejection/redaction plus installer generation of missing identity/dispatch secrets. See [Configuration and Secret Management Architecture](../specs/configuration-and-secret-management-architecture.md) and [ADR-0042](0042-configuration-and-secret-management-architecture.md).

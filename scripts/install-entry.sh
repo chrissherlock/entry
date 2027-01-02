@@ -672,6 +672,7 @@ else
   fi
 fi
 if [[ "$DATA_DIR_SET" == "true" || "$SYSTEM_WIDE" == "true" ]]; then ENV_ARGS+=(--set "DATA_DIR=$DATA_DIR"); fi
+ENV_ARGS+=(--generate-secret ENTRY_IDENTITY_SECRET --generate-secret ENTRY_INTERNAL_DISPATCH_SECRET)
 echo "==> Updating $ENV_FILE..."
 "$NODE_BIN" "$INSTALL_DIR/scripts/update-env-file.mjs" "${ENV_ARGS[@]}"
 

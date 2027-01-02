@@ -10,6 +10,84 @@
 
 import { withTransaction, utcNowIso } from '../shared-runtime/index.js';
 
+const SENSITIVE_CONFIG_KEY_SEGMENTS = [
+  'password', 'passwd', 'pwd', 'secret', 'token', 'credentials', 'credential',
+  'authorization', 'cookie', 'bearer', 'private-key', 'privatekey', 'api-key',
+  'apikey', 'access-key', 'accesskey', 'client-secret', 'signing-key', 'signingkey',
+  'hmac-secret', 'hmacsecret', 'refresh-token', 'session-key', 'master-key',
+];
+const SENSITIVE_CONFIG_VALUE_PATTERNS = [
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/,
+  /\bBearer\s+[A-Za-z0-9._~+/-]{8,}=*/i,
+  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/,
+  /\b(?:sk|pk)_(?:live|test)_[A-Za-z0-9]{12,}\b/,
+  /\bent_[A-Za-z0-9._-]{20,}\b/,
+];
+
+export class LocalConfigSecretError extends Error {
+  constructor(message = 'Secret material must not be stored in ordinary module app_config settings.') {
+    super(message);
+    this.name = 'LocalConfigSecretError';
+    this.status = 400;
+    this.code = 'CONFIG_SECRET_FORBIDDEN';
+  }
+}
+
+function normalizeConfigKey(key) {
+  return String(key || '')
+    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+    .replace(/[^A-Za-z0-9]+/g, '-')
+    .toLowerCase();
+}
+
+export function isSensitiveConfigKey(key) {
+  const tokens = normalizeConfigKey(key).split('-').filter(Boolean);
+  if (tokens.length === 0) return false;
+  const normalized = tokens.join('-');
+  if (SENSITIVE_CONFIG_KEY_SEGMENTS.some((segment) => normalized === segment || normalized.endsWith(`-${segment}`))) {
+    return true;
+  }
+  return tokens.some((token) => ['password', 'passwd', 'secret', 'token', 'credential', 'credentials', 'authorization', 'cookie', 'pwd'].includes(token));
+}
+
+export function containsSensitiveConfigValue(value) {
+  if (typeof value === 'string') {
+    return SENSITIVE_CONFIG_VALUE_PATTERNS.some((pattern) => pattern.test(value.trim()));
+  }
+  if (Array.isArray(value)) return value.some((item) => containsSensitiveConfigValue(item));
+  if (value && typeof value === 'object') {
+    return Object.entries(value).some(([key, nested]) =>
+      isSensitiveConfigKey(key) || containsSensitiveConfigValue(nested)
+    );
+  }
+  return false;
+}
+
+export function assertLocalConfigHasNoSecrets(patch = {}) {
+  for (const [key, value] of Object.entries(patch || {})) {
+    if (value === undefined) continue;
+    if (isSensitiveConfigKey(key)) {
+      throw new LocalConfigSecretError(`Configuration key "${key}" is secret-like and is forbidden in ordinary module app_config settings.`);
+    }
+    if (containsSensitiveConfigValue(value)) {
+      throw new LocalConfigSecretError(`Configuration key "${key}" contains credential, token or private-key material forbidden in ordinary module app_config settings.`);
+    }
+  }
+}
+
+function redactConfigValue(value, key = null) {
+  if (key && isSensitiveConfigKey(key)) return '[REDACTED]';
+  if (typeof value === 'string' && containsSensitiveConfigValue(value)) return '[REDACTED]';
+  if (Array.isArray(value)) return value.map((item) => redactConfigValue(item, null));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([nestedKey, nestedValue]) => [
+      nestedKey,
+      redactConfigValue(nestedValue, nestedKey),
+    ]));
+  }
+  return value;
+}
+
 function defaultHasPermission(actor, permission) {
   if (!actor || typeof actor !== 'object') return false;
   if (actor.role === 'owner' || actor.role === 'admin') return true;
@@ -21,6 +99,7 @@ export {
   resolveTrustedErpBooksBaseUrl,
   resolveTrustedTreasuryBaseUrl,
   assertCrossModuleKeyDomainSeparation,
+  assertProductionSecretProvisioning,
   CROSS_MODULE_ENVELOPE_HEADER,
   signCrossModuleEnvelope,
   verifyCrossModuleEnvelope,
@@ -63,11 +142,13 @@ export function getLocalConfig(db, defaults = {}) {
   const rows = db.prepare('SELECT key, value_json AS valueJson FROM app_config').all();
   const merged = { ...defaults };
   for (const row of rows) {
+    let parsed;
     try {
-      merged[row.key] = JSON.parse(row.valueJson);
+      parsed = JSON.parse(row.valueJson);
     } catch {
-      merged[row.key] = row.valueJson;
+      parsed = row.valueJson;
     }
+    merged[row.key] = redactConfigValue(parsed, row.key);
   }
   return merged;
 }
@@ -81,6 +162,7 @@ export function getLocalConfig(db, defaults = {}) {
  * @returns {Record<string, unknown>} Updated configuration merged with `defaults`.
  */
 export function saveLocalConfig(db, patch = {}, { defaults = {}, allowedKeys = null } = {}) {
+  assertLocalConfigHasNoSecrets(patch);
   ensureLocalConfigTable(db);
   const allowed = allowedKeys ? new Set(allowedKeys) : null;
   const now = utcNowIso();
@@ -174,14 +256,21 @@ export function mountStandardModuleEndpoints(
   };
 
   router.put('/api/v1/config', requireAuth, ...appAccessMw, requireConfigWrite, (req, res) => {
-    const ctx = getContext(req);
-    const db = getDb(ctx);
-    const config = saveLocalConfig(db, req.body ?? {}, { defaults, allowedKeys });
-    res.json({
-      app: appKey,
-      name: appName,
-      systemSlug: ctx.slug,
-      config,
-    });
+    try {
+      const ctx = getContext(req);
+      const db = getDb(ctx);
+      const config = saveLocalConfig(db, req.body ?? {}, { defaults, allowedKeys });
+      res.json({
+        app: appKey,
+        name: appName,
+        systemSlug: ctx.slug,
+        config,
+      });
+    } catch (error) {
+      if (error instanceof LocalConfigSecretError) {
+        return res.status(400).json({ error: error.message, code: error.code });
+      }
+      throw error;
+    }
   });
 }

@@ -14,6 +14,7 @@ import { DEFAULT_DATA_DIR } from './models/catalog/catalog.js';
 import { openOrMigrateCatalog } from './models/catalog/migrate-to-catalog.js';
 import { createApp } from './app.js';
 import { createGracefulShutdown, validateRuntimeConfig } from './runtime.js';
+import { assertProductionSecretProvisioning } from '../packages/shared-config/index.js';
 import { assertSupportedNodeRuntime } from './utils/node-runtime-contract.js';
 import { createCatalogStorageTrustAuditor, ensureCatalogDataDirectory } from '../scripts/catalog-storage-trust.mjs';
 
@@ -29,6 +30,16 @@ for (const warning of runtimeCheck.warnings) {
 }
 if (!runtimeCheck.ok) {
   console.error('[config error] Invalid startup configuration:', runtimeCheck.errors.join('; '));
+  process.exit(1);
+}
+try {
+  assertProductionSecretProvisioning({
+    nodeEnv: runtimeCheck.config.nodeEnv,
+    identitySecret: process.env.ENTRY_IDENTITY_SECRET,
+    dispatchSecret: process.env.ENTRY_INTERNAL_DISPATCH_SECRET,
+  });
+} catch (error) {
+  console.error('[config error] Unsafe production secret provisioning:', error.message);
   process.exit(1);
 }
 

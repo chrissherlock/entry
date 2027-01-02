@@ -107,3 +107,49 @@ test('installer CLI applies defaults and explicit overrides without printing val
     assert.match(fs.readFileSync(file, 'utf8'), /DATA_DIR='\/srv\/entry-data'/);
   });
 });
+
+test('#1132 AC-04.2: installer CLI generates only missing production secrets, preserves existing values and never prints them', () => {
+  withTempDir((directory) => {
+    const helper = fileURLToPath(new URL('../../scripts/update-env-file.mjs', import.meta.url));
+    const existing = 'existing-identity-secret-value-0123456789abcdef0123456789';
+    const file = path.join(directory, '.env');
+    fs.writeFileSync(file, [
+      'NODE_ENV=production',
+      `ENTRY_IDENTITY_SECRET=${existing}`,
+      '',
+    ].join('\n'), { mode: 0o600 });
+    const result = spawnSync(process.execPath, [
+      helper, '--file', file,
+      '--generate-secret', 'ENTRY_IDENTITY_SECRET',
+      '--generate-secret', 'ENTRY_INTERNAL_DISPATCH_SECRET',
+    ], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    const content = fs.readFileSync(file, 'utf8');
+    assert.match(content, new RegExp(`ENTRY_IDENTITY_SECRET=${existing}`));
+    const dispatchMatch = content.match(/ENTRY_INTERNAL_DISPATCH_SECRET='?([0-9a-f]{64})'?/);
+    assert.ok(dispatchMatch, 'missing dispatch secret must be generated as 64 hex chars');
+    assert.notEqual(dispatchMatch[1], existing);
+    assert.equal(result.stdout.includes(existing), false);
+    assert.equal(result.stdout.includes(dispatchMatch[1]), false);
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+
+    // Fresh file generates two distinct high-entropy secrets.
+    const freshDir = path.join(directory, 'fresh');
+    fs.mkdirSync(freshDir);
+    const freshFile = path.join(freshDir, '.env');
+    const freshResult = spawnSync(process.execPath, [
+      helper, '--file', freshFile,
+      '--default', 'NODE_ENV=production',
+      '--generate-secret', 'ENTRY_IDENTITY_SECRET',
+      '--generate-secret', 'ENTRY_INTERNAL_DISPATCH_SECRET',
+    ], { encoding: 'utf8' });
+    assert.equal(freshResult.status, 0, freshResult.stderr);
+    const freshContent = fs.readFileSync(freshFile, 'utf8');
+    const identity = freshContent.match(/ENTRY_IDENTITY_SECRET='?([0-9a-f]{64})'?/)?.[1];
+    const dispatch = freshContent.match(/ENTRY_INTERNAL_DISPATCH_SECRET='?([0-9a-f]{64})'?/)?.[1];
+    assert.ok(identity && dispatch);
+    assert.notEqual(identity, dispatch);
+    assert.equal(freshResult.stdout.includes(identity), false);
+    assert.equal(freshResult.stdout.includes(dispatch), false);
+  });
+});

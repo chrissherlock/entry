@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -91,6 +92,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   let filePath;
   const defaults = {};
   const updates = {};
+  const generateSecrets = [];
   for (let index = 0; index < args.length;) {
     const option = args[index++];
     if (option === '--file') filePath = args[index++];
@@ -98,11 +100,36 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       const assignments = [];
       while (index < args.length && !args[index].startsWith('--')) assignments.push(args[index++]);
       Object.assign(option === '--default' ? defaults : updates, parseAssignments(assignments, option));
+    } else if (option === '--generate-secret') {
+      const key = args[index++];
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key || '')) throw new Error('Expected a valid environment variable name after --generate-secret');
+      generateSecrets.push(key);
     } else {
       throw new Error(`Unknown option: ${option}`);
     }
   }
   if (!filePath) throw new Error('Missing --file');
+  if (generateSecrets.length > 0) {
+    let existingKeys = new Set();
+    try {
+      const existing = fs.lstatSync(filePath);
+      if (existing.isSymbolicLink() || !existing.isFile()) throw new Error(`Refusing to replace non-regular environment file: ${filePath}`);
+      const content = fs.readFileSync(filePath, 'utf8');
+      existingKeys = new Set([...content.matchAll(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/gm)].map((match) => match[1]));
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    const generatedValues = new Set();
+    for (const key of generateSecrets) {
+      if (Object.hasOwn(updates, key) || existingKeys.has(key) || process.env[key]) continue;
+      let value;
+      do {
+        value = crypto.randomBytes(32).toString('hex');
+      } while (generatedValues.has(value));
+      generatedValues.add(value);
+      updates[key] = value;
+    }
+  }
   const changed = updateEnvFile(filePath, updates, { defaults });
   process.stdout.write(`Updated environment keys: ${changed.join(', ')}\n`);
 }

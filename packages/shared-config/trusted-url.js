@@ -10,6 +10,19 @@ import crypto from 'node:crypto';
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 const PROCESS_DISPATCH_SECRET = crypto.randomBytes(32).toString('hex');
+const DETERMINISTIC_IDENTITY_FALLBACK = crypto.createHash('sha256').update('entry-erp-local-identity-secret').digest('hex');
+const MIN_PRODUCTION_SECRET_LENGTH = 32;
+
+function isUnsafeProductionSecret(value) {
+  const secret = String(value || '').trim();
+  if (!secret) return 'missing';
+  if (secret.length < MIN_PRODUCTION_SECRET_LENGTH) return 'too-short';
+  if (
+    secret === DETERMINISTIC_IDENTITY_FALLBACK ||
+    secret === 'entry-erp-local-identity-secret'
+  ) return 'source-known-fallback';
+  return null;
+}
 
 function isNodeTestRunner() {
   return Boolean(
@@ -29,6 +42,11 @@ function getDispatchSecret(
     if (isProd && identitySecret && explicit === identitySecret) {
       throw new Error(
         'ENTRY_INTERNAL_DISPATCH_SECRET must be distinct from ENTRY_IDENTITY_SECRET in production (ADR-0028).'
+      );
+    }
+    if (isProd && isUnsafeProductionSecret(explicit)) {
+      throw new Error(
+        'ENTRY_INTERNAL_DISPATCH_SECRET must use distinct high-entropy provisioned material in production (ADR-0028).'
       );
     }
     return explicit;
@@ -56,12 +74,29 @@ export function assertCrossModuleKeyDomainSeparation({
   if (isProd && !dispSec) {
     throw new Error('ENTRY_INTERNAL_DISPATCH_SECRET is required in production (ADR-0028).');
   }
+  if (isProd && idSec && isUnsafeProductionSecret(idSec)) {
+    throw new Error('ENTRY_IDENTITY_SECRET must use high-entropy provisioned material in production; weak or source-known fallback is forbidden (ADR-0028).');
+  }
+  if (isProd && dispSec && isUnsafeProductionSecret(dispSec)) {
+    throw new Error('ENTRY_INTERNAL_DISPATCH_SECRET must use high-entropy provisioned material in production; weak or source-known fallback is forbidden (ADR-0028).');
+  }
   if (idSec && dispSec && idSec === dispSec) {
     throw new Error(
       'ENTRY_INTERNAL_DISPATCH_SECRET and ENTRY_IDENTITY_SECRET must use distinct key material (ADR-0028).'
     );
   }
   return { separated: true, mode: isProd ? 'production' : 'non-production' };
+}
+
+export function assertProductionSecretProvisioning({
+  nodeEnv = process.env.NODE_ENV,
+  identitySecret = process.env.ENTRY_IDENTITY_SECRET,
+  dispatchSecret = process.env.ENTRY_INTERNAL_DISPATCH_SECRET,
+} = {}) {
+  const isProd = String(nodeEnv || '').trim().toLowerCase() === 'production';
+  const separation = assertCrossModuleKeyDomainSeparation({ identitySecret, dispatchSecret, nodeEnv });
+  if (!isProd) return { ok: true, mode: 'non-production', separated: false };
+  return { ok: true, mode: 'production', separated: separation.separated };
 }
 
 export const CROSS_MODULE_ENVELOPE_HEADER = 'x-entry-security-envelope';
