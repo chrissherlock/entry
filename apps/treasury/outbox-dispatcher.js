@@ -25,6 +25,7 @@ export async function dispatchTreasuryOutbox(
     claimLeaseMs = 5 * 60 * 1000,
     maxAttempts = 5,
     requestTracing = null,
+    traceContext = null,
   } = {}
 ) {
   if (!erpBooksBaseUrl) {
@@ -45,6 +46,7 @@ export async function dispatchTreasuryOutbox(
     maxAttempts,
     leaseTtlSeconds: Math.min(15 * 60, Math.max(5, Number(claimLeaseMs || 300000) / 1000)),
     requestTracing,
+    traceContext,
     leaseTokenColumn: 'claim_token',
     leaseExpiresAtColumn: 'claim_expires_at',
     permanentRejectionCodes: NON_RETRYABLE_CODES,

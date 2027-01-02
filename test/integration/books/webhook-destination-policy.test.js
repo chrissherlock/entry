@@ -9,6 +9,7 @@ import {
   WebhookDestinationError,
 } from '../../../src/models/integrations/webhook-destination-policy.js';
 import { runInTransaction } from '../../../packages/shared-runtime/index.js';
+import { createRequestTracing } from '../../../src/middleware/request-tracing.js';
 
 function fakeLookup(map) {
   return async (hostname) => {
@@ -105,16 +106,20 @@ test('#1122 AC-03/AC-04: creation and dispatch enforce policy, refuse redirects 
     ctxEvent(outbox, 1);
   });
   const calls = [];
-  const delivered = await outbox.dispatchPendingDeliveries({
-    fetchImpl: async (url, options) => {
-      calls.push({ url, options });
-      return { status: 200 };
-    },
-    nowMs: Date.now(),
-  });
+  const tracing = createRequestTracing();
+  const delivered = await tracing.runWithContext({ traceId: 'c'.repeat(32), context: {} }, () =>
+    outbox.dispatchPendingDeliveries({
+      fetchImpl: async (url, options) => {
+        calls.push({ url, options });
+        return { status: 200 };
+      },
+      nowMs: Date.now(),
+    })
+  );
   assert.equal(delivered[0].status, 'delivered');
   assert.equal(calls[0].url, 'https://hooks.example.com/hook');
   assert.equal(calls[0].options.redirect, 'manual');
+  assert.equal(calls[0].options.headers['X-Trace-Id'], 'c'.repeat(32));
   assert.ok(calls[0].options.headers['X-Entry-Signature']);
 
   // Redirect response must fail closed to dead_letter and never follow.

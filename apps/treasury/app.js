@@ -38,6 +38,7 @@ export function createTreasuryApp({
   requireSubrole = null,
   getLedgerId,
   resolveModuleGuid = (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: Boolean(req?.system?.erpGuid) }),
+  requestTracing = null,
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
@@ -690,6 +691,7 @@ export function createTreasuryApp({
         ledgerId: eventContext.ledgerId,
         authHeaders,
         moduleGuid,
+        requestTracing: requestTracing || req.app?.locals?.requestTracing || null,
         limit: req.body?.limit || 25,
       });
       res.json(out);
@@ -731,6 +733,7 @@ export function createTreasuryApp({
         moduleGuid,
         entityId: eventContext.entityId,
         ledgerId: eventContext.ledgerId,
+        requestTracing: requestTracing || req.app?.locals?.requestTracing || null,
         limit: req.body?.limit || 25,
       });
       res.json(result);

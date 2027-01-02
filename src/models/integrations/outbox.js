@@ -10,7 +10,7 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
 import https from 'node:https';
-import { runInTransaction, utcNowIso } from '../../../packages/shared-runtime/index.js';
+import { runInTransaction, utcNowIso, getCurrentTraceContext, recordCurrentTraceEvent } from '../../../packages/shared-runtime/index.js';
 import { LedgerError } from '../ledger/ledger.js';
 import {
   normalizeWebhookPolicy,
@@ -409,6 +409,7 @@ export function createOutbox(db, { ledger, audit, lookup, webhookPolicy = {} } =
       .all(nowIso, limit);
 
     const results = [];
+    const dispatchTrace = getCurrentTraceContext();
     for (const row of due) {
       const envelope = {
         eventId: row.event_id,
@@ -445,6 +446,7 @@ export function createOutbox(db, { ledger, audit, lookup, webhookPolicy = {} } =
           'X-Entry-Event-Type': row.eventType,
           'X-Entry-Schema-Version': row.schemaVersion,
           'X-Entry-Correlation-Id': row.correlationId || '',
+          ...(dispatchTrace?.traceId ? { 'X-Trace-Id': dispatchTrace.traceId } : {}),
           'X-Entry-Signature': signature,
         };
         const res = fetchImpl
@@ -456,6 +458,7 @@ export function createOutbox(db, { ledger, audit, lookup, webhookPolicy = {} } =
             })
           : await performPinnedWebhookRequest(destination, { headers, body: rawBody });
         httpStatus = Number(res.status);
+        recordCurrentTraceEvent('webhook.delivery.completed', { deliveryId: Number(row.id), subscriptionId: Number(row.subscription_id), httpStatus, outcome: httpStatus >= 200 && httpStatus < 300 ? 'delivered' : 'failed' });
         if (httpStatus >= 300 && httpStatus < 400) {
           policyFailure = true;
           errMsg = `WEBHOOK_REDIRECT_FORBIDDEN: redirect response HTTP ${httpStatus} is not allowed.`;

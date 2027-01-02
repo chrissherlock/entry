@@ -2741,12 +2741,12 @@ export function createApp(dbOrCatalog, options = {}) {
     resolveModuleGuid: (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: isMultiDb }),
   };
   const leaseApp = createLeaseApp(erpAppOpts);
-  const treasuryApp = createTreasuryApp(producerIdentityOpts);
+  const treasuryApp = createTreasuryApp({ ...producerIdentityOpts, requestTracing });
   const loanApp = createLoanApp({ ...erpAppOpts, resolveModuleGuid: producerIdentityOpts.resolveModuleGuid });
   const stockAppOpts = { ...erpAppOpts };
   delete stockAppOpts.resolveEntryLedger;
   const stockApp = createStockApp(stockAppOpts);
-  const payrollApp = createPayrollApp(erpAppOpts);
+  const payrollApp = createPayrollApp({ ...erpAppOpts, requestTracing });
   const payablesApp = createPayablesApp(producerIdentityOpts);
   const receivablesApp = createReceivablesApp(producerIdentityOpts);
   const taxApp = createTaxApp(erpAppOpts);

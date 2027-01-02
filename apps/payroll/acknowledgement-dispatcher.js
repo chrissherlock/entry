@@ -87,7 +87,7 @@ export function createPayrollAcknowledgementDeliveryAdapter({ leasingBaseUrl } =
     requiresAccountingContext: true,
     clearLastErrorValue: null,
     maxErrorLength: 1000,
-    async deliver({ event, rawPayloadJson, fetchImpl, requestId, idempotencyKey, signal }) {
+    async deliver({ event, rawPayloadJson, fetchImpl, requestId, idempotencyKey, signal, traceContext }) {
       let envelope;
       try { envelope = JSON.parse(rawPayloadJson); }
       catch {
@@ -122,6 +122,7 @@ export function createPayrollAcknowledgementDeliveryAdapter({ leasingBaseUrl } =
           'x-entity-id': String(event.entity_id),
           'x-ledger-id': String(event.ledger_id),
           'x-request-id': requestId,
+          ...(traceContext?.traceId ? { 'x-trace-id': traceContext.traceId } : {}),
           'x-entry-module-auth': signModuleDispatchHeader({
             moduleKey: 'entry.pay', moduleGuid: '', idempotencyKey: signatureKey,
           }),
@@ -166,6 +167,8 @@ export async function dispatchPayrollAcknowledgementOutboxShared(db, options = {
     deliveryAdapter: createPayrollAcknowledgementDeliveryAdapter({ leasingBaseUrl: options.leasingBaseUrl }),
     persistenceAdapter: createPayrollAcknowledgementPersistenceAdapter(db),
     retryPolicy,
+    requestTracing: options.requestTracing || null,
+    traceContext: options.traceContext || null,
   });
 }
 
@@ -191,6 +194,8 @@ export async function dispatchPayrollAcknowledgementOutbox(
     maxAttempts = 8,
     timeoutMs = 15000,
     now = Date.now(),
+    requestTracing = null,
+    traceContext = null,
   } = {}
 ) {
   if (typeof fetchImpl !== 'function') throw new TypeError('A fetch implementation is required.');
@@ -202,6 +207,8 @@ export async function dispatchPayrollAcknowledgementOutbox(
     maxAttempts,
     timeoutMs,
     now,
+    requestTracing,
+    traceContext,
   });
   return {
     claimed: result.processed,

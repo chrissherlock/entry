@@ -36,6 +36,7 @@ export function createPayrollApp({
   requireAppAccess,
   getLedgerId,
   inMemory = false,
+  requestTracing = null,
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
@@ -48,10 +49,24 @@ export function createPayrollApp({
     return localPort ? `http://127.0.0.1:${localPort}` : '';
   }
 
+  function payrollWorkerTraceContext(ctx) {
+    return {
+      tenantSlug: ctx.slug,
+      databaseId: null,
+      ledgerId: null,
+      actorId: null,
+      duty: 'system',
+      module: 'entry.pay',
+    };
+  }
   function ensureAcknowledgementWorker(ctx, leasingBaseUrl) {
     if (!leasingBaseUrl || acknowledgementWorkerTimers.has(ctx.slug)) return;
     const timer = setInterval(() => {
-      void dispatchPayrollAcknowledgementOutbox(ctx.payrollDb, { leasingBaseUrl }).catch(() => {});
+      void dispatchPayrollAcknowledgementOutbox(ctx.payrollDb, {
+        leasingBaseUrl,
+        requestTracing,
+        traceContext: payrollWorkerTraceContext(ctx),
+      }).catch(() => {});
     }, 30000);
     timer.unref?.();
     acknowledgementWorkerTimers.set(ctx.slug, timer);
@@ -238,7 +253,7 @@ export function createPayrollApp({
     const leasingBaseUrl = resolveLeasingDeliveryBaseUrl(req);
     if (leasingBaseUrl) {
       ensureAcknowledgementWorker(ctx, leasingBaseUrl);
-      void dispatchPayrollAcknowledgementOutbox(ctx.payrollDb, { leasingBaseUrl }).catch(() => {});
+      void dispatchPayrollAcknowledgementOutbox(ctx.payrollDb, { leasingBaseUrl, requestTracing }).catch(() => {});
     }
     resolveAudit?.(req)?.record?.({
       actor: req.user,
@@ -264,6 +279,7 @@ export function createPayrollApp({
       ensureAcknowledgementWorker(ctx, leasingBaseUrl);
       const result = await dispatchPayrollAcknowledgementOutbox(ctx.payrollDb, {
         leasingBaseUrl,
+        requestTracing: requestTracing || req.app?.locals?.requestTracing || null,
         limit: req.body?.limit,
       });
       return res.json(result);
