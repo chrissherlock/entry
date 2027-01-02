@@ -1139,7 +1139,7 @@ A source review identified `entry.core` as an additional platform foundation tha
 **Actual business-module consumers**
 
 - The source search did not establish a direct business-module runtime consumer of the Core service facade or a module-to-Core API client for Party Master, Evidence Vault, FX, onboarding or Core audit. Existing specifications and plans that describe modules as reusing Core are not proof of a current call path.
-- One apparent Leasing helper, `bulkImportLeaseContracts(coreService, rows)`, is invoked by the Leasing app with `ctx.service` (the Leasing service), not the Entry.Core service. It must not be counted as a Core consumer merely because of its parameter name.
+- One Leasing helper, `bulkImportLeaseContracts(leasingService, rows)`, is invoked by the Leasing app with `ctx.service` (the Leasing service), not the Entry.Core service. Its parameter was renamed from `coreService` to `leasingService` so it cannot be counted as a Core consumer.
 - Main-shell onboarding and the authenticated Core API are real consumers of the platform surface; Catalog's system-currency provisioner is a real platform-to-platform edge. These do not establish adoption by every business module.
 
 **Contract boundary**
@@ -1213,7 +1213,7 @@ A repository-wide search of the current PR branch for `/api/v1/core`, `coreServi
 - The actual browser clients are the Entry onboarding page (`public/onboarding.js`) and the shared ERP shell (`packages/shared-ui/erp-shell.js`). They call Core's onboarding/status/session endpoints as user-facing Entry UI clients; they are not business-module service consumers.
 - `src/controllers/index.js` creates or receives the Core service, mounts `createCoreRouter()`, and supplies Catalog's system-currency provisioner. This confirms the Catalog → Core platform-to-platform dependency.
 - `src/app.js` does not include `coreService` in the shared `erpAppOpts` passed to the 12 satellite app factories. The inspected module composition therefore does not inject the Core service into business modules.
-- One apparent Leasing hit, `bulkImportLeaseContracts(coreService, rows)` in `apps/leasing/operational-tools.js`, is a misleading parameter name: `apps/leasing/app.js` invokes it with `ctx.service`, the Leasing-owned service, and the helper calls `createContract()`. It is not an Entry.Core dependency.
+- One Leasing hit, `bulkImportLeaseContracts(leasingService, rows)` in `apps/leasing/operational-tools.js`, previously used the misleading `coreService` parameter name. `apps/leasing/app.js` invokes it with `ctx.service`, the Leasing-owned service, and the helper calls `createContract()`. It is not an Entry.Core dependency.
 - Other search hits are Core's own router/model, documentation, tests, reset/provisioning scripts or platform composition; they do not establish a business-module runtime consumer.
 
 **Disposition:** Entry.Core is an implemented platform API used by Entry's onboarding/shell UI and Catalog's system-currency provisioning. Direct runtime consumption by the 12 business modules is **NOT ESTABLISHED** in the inspected application composition. Do not describe Universal Party Master, Evidence Vault, FX or Core audit as shared module capabilities already adopted by every module. Any future module adoption requires an explicit API/service contract, exact book/tenant scope, authority, audit and failure semantics. No application code or tests were changed or executed in this source/documentation pass.

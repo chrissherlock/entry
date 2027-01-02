@@ -15,11 +15,11 @@ import {
 
 test('ERP.Leasing Remediation §8 Kestrel Scenario 1 & 2: Newcastle Warehouse (IDC + Incentive, 20% Scope Reduction, Book-to-Tax DTA/DTL & Batch Period-End)', () => {
   const db = openLeasingDatabase(':memory:');
-  const core = createLeasingService(db);
+  const leasingService = createLeasingService(db);
   const ent = createLeasingEnterpriseService(db);
   try {
     // KGM Newcastle Warehouse: 7-year (84m) $38,000/mo lease + $25k IDC - $40k fit-out incentive
-    const wh = core.createContract({
+    const wh = leasingService.createContract({
       contractNumber: 'KGM-NEWC-WH-01',
       title: 'Newcastle Warehouse Lease (KGM)',
       role: 'LESSEE',
@@ -89,9 +89,41 @@ test('ERP.Leasing Remediation §8 Kestrel Scenario 1 & 2: Newcastle Warehouse (I
   }
 });
 
+test('ERP.Leasing §6.2 bulk import uses the Leasing-owned service dependency', () => {
+  const db = openLeasingDatabase(':memory:');
+  const leasingService = createLeasingService(db);
+  const originalCreateContract = leasingService.createContract.bind(leasingService);
+  const createdInputs = [];
+  leasingService.createContract = (input) => {
+    createdInputs.push(input);
+    return originalCreateContract(input);
+  };
+  try {
+    const imp = bulkImportLeaseContracts(leasingService, [
+      {
+        contractNumber: 'BOUNDARY-01',
+        title: 'Leasing Boundary Fleet',
+        counterpartyName: 'Leasing Service Supplier',
+        startDate: '2026-07-01',
+        endDate: '2029-06-30',
+        monthlyPaymentCents: 125_000,
+      },
+    ]);
+    assert.equal(imp.importedCount, 1);
+    assert.equal(imp.errorCount, 0);
+    assert.equal(createdInputs.length, 1);
+    assert.equal(createdInputs[0].contractNumber, 'BOUNDARY-01');
+    assert.equal(createdInputs[0].periodicPaymentCents, 125_000);
+    const stored = db.prepare('SELECT contract_number FROM lease_contracts WHERE id = ?').get(imp.imported[0].id);
+    assert.equal(stored.contract_number, 'BOUNDARY-01');
+  } finally {
+    db.close();
+  }
+});
+
 test('ERP.Leasing Remediation §6.2 Operational Tools: Exemption Wizard, Invoice Verification, Bulk Import & Document Vault', () => {
   const db = openLeasingDatabase(':memory:');
-  const core = createLeasingService(db);
+  const leasingService = createLeasingService(db);
   try {
     // 1. Exemption Wizard blocks vehicles from low-value exemption, allows $3,000 laptop
     const carCheck = evaluateLeaseExemptionWizard({
@@ -111,7 +143,7 @@ test('ERP.Leasing Remediation §6.2 Operational Tools: Exemption Wizard, Invoice
     assert.equal(laptopCheck.recommendedTreatment, 'LOW_VALUE_EXPENSE');
 
     // 2. Bulk Contract Import
-    const imp = bulkImportLeaseContracts(core, [
+    const imp = bulkImportLeaseContracts(leasingService, [
       { contractNumber: 'BULK-01', title: 'Forklift Fleet A', counterpartyName: 'Toyota Material', startDate: '2026-07-01', endDate: '2029-06-30', monthlyPaymentCents: 150_000 },
       { contractNumber: 'BULK-02', title: 'Printer Fleet B', counterpartyName: 'Fuji', startDate: '2026-07-01', endDate: '2028-06-30', monthlyPaymentCents: 40_000 },
     ]);

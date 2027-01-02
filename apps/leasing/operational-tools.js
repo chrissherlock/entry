@@ -300,7 +300,7 @@ export function verifyLessorInvoice(
 /**
  * §6.2 — Bulk Contract Migration / Import Tool.
  */
-export function bulkImportLeaseContracts(coreService, rows = []) {
+export function bulkImportLeaseContracts(leasingService, rows = []) {
   if (!Array.isArray(rows) || rows.length === 0) {
     throw new HttpError('Provide a non-empty array of lease contract rows to import.', 400);
   }
@@ -309,7 +309,7 @@ export function bulkImportLeaseContracts(coreService, rows = []) {
   for (let i = 0; i < rows.length; i += 1) {
     const r = rows[i];
     try {
-      const created = coreService.createContract({
+      const created = leasingService.createContract({
         contractNumber: r.contractNumber || `IMP-${Date.now()}-${i + 1}`,
         title: r.title,
         role: r.role || 'LESSEE',
