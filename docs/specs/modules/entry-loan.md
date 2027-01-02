@@ -463,3 +463,10 @@ The Books receiver's immutable v1 payload artifacts for Loans are published in `
 | `LOAN_INTEREST_ADJUSTED` | DECLARED_ONLY | No verified producer; receiver-observed open-object boundary only |
 | `LOAN_LIABILITY_RECLASSIFIED` | PARTIAL | Reclassification totals and existing `journalLinesSpec[]` descriptors (producer facts, not journal authority) |
 | `LOAN_MODIFIED_OR_EXTINGUISHED` | PARTIAL | Tranche modification/extinguishment and valuation facts |
+
+## Loan accounting event contract (#1112)
+
+- `LOAN_LIABILITY_RECLASSIFIED` uses immutable schema version 1. Books resolves `loan.borrowings_current` and `loan.borrowings_non_current` for the ledger and entity scope. Books ignores producer `journalLinesSpec`. The journal debits non-current and credits current. Books applies `autoReverseDate` as an auto-reversal entry.
+- `LOAN_MODIFIED_OR_EXTINGUISHED` uses immutable schema version 2 with explicit carrying, derecognition, recognition, settlement and gain or loss cents. Books validates the accounting equation and rejects version 1 with `LOAN_MODIFICATION_V2_REQUIRED`.
+- Producer routes require a stable `Idempotency-Key`. Operation rows and the outbox enforce same-key replay and changed-payload rejection. The outbox persists an event version and canonical payload fingerprint.
+- Control-balance output includes `LOAN_PRINCIPAL_CURRENT` and `LOAN_PRINCIPAL_NON_CURRENT` in addition to total `LOAN_PRINCIPAL`.

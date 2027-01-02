@@ -526,18 +526,26 @@ export function createLoanApp({
     } catch (err) { handleCorpErr(res, err); }
   });
 
-  router.post('/api/v1/tranches/:id/modifications', requireAuth, (req, res) => {
+  router.post('/api/v1/tranches/:id/modifications', requireAuth, requirePermission('loan_audit.manage'), (req, res) => {
     try {
+      const idem = String(req.headers?.['idempotency-key'] || req.body?.operationKey || '').trim();
+      if (idem.length < 6) {
+        return res.status(400).json({ error: 'A stable Idempotency-Key header or operationKey of at least 6 characters is required.', code: 'IDEMPOTENCY_KEY_REQUIRED' });
+      }
       const svc = createCorporateLoanService(getLoanContext(req).loanDb);
-      const result = svc.applyLoanModification(req.params.id, req.body ?? {}, { userId: req.user?.username || 'system' });
+      const result = svc.applyLoanModification(req.params.id, { ...(req.body ?? {}), operationKey: idem }, { userId: req.user?.username || 'system' });
       res.status(201).json(result);
     } catch (err) { handleCorpErr(res, err); }
   });
 
-  router.post('/api/v1/reclassifications/run', requireAuth, (req, res) => {
+  router.post('/api/v1/reclassifications/run', requireAuth, requirePermission('loan_audit.manage'), (req, res) => {
     try {
+      const idem = String(req.headers?.['idempotency-key'] || req.body?.operationKey || '').trim();
+      if (idem.length < 6) {
+        return res.status(400).json({ error: 'A stable Idempotency-Key header or operationKey of at least 6 characters is required.', code: 'IDEMPOTENCY_KEY_REQUIRED' });
+      }
       const svc = createCorporateLoanService(getLoanContext(req).loanDb);
-      const result = svc.reclassifyLoanLiabilities(req.body ?? {}, { userId: req.user?.username || 'system' });
+      const result = svc.reclassifyLoanLiabilities({ ...(req.body ?? {}), operationKey: idem }, { userId: req.user?.username || 'system' });
       res.status(201).json(result);
     } catch (err) { handleCorpErr(res, err); }
   });

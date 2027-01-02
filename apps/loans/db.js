@@ -123,6 +123,8 @@ function applyLoanAppSchema(db) {
       idempotency_key  TEXT NOT NULL UNIQUE,
       request_id       TEXT NOT NULL DEFAULT '',
       event_type       TEXT NOT NULL,
+      event_version    INTEGER NOT NULL DEFAULT 1,
+      payload_sha256   TEXT NOT NULL DEFAULT '',
       facility_id      INTEGER NOT NULL DEFAULT 0,
       entity_id        TEXT NOT NULL DEFAULT 'default',
       ledger_id        INTEGER NOT NULL DEFAULT 1,
@@ -234,6 +236,7 @@ function applyLoanAppSchema(db) {
       covenant_breach_reclassified_count INTEGER NOT NULL DEFAULT 0,
       auto_reverse_date TEXT NOT NULL,
       breakdown_json TEXT NOT NULL DEFAULT '[]',
+      operation_key TEXT NOT NULL DEFAULT '',
       outbox_event_id INTEGER REFERENCES loan_events_outbox(id) ON DELETE SET NULL,
       created_by TEXT NOT NULL DEFAULT 'system',
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
@@ -257,6 +260,7 @@ function applyLoanAppSchema(db) {
       pnl_gain_loss_cents INTEGER NOT NULL DEFAULT 0,
       reason TEXT NOT NULL DEFAULT '',
       approved_by TEXT NOT NULL DEFAULT 'system',
+      operation_key TEXT NOT NULL DEFAULT '',
       outbox_event_id INTEGER REFERENCES loan_events_outbox(id) ON DELETE SET NULL
     );
   `);
@@ -277,6 +281,22 @@ function applyLoanAppSchema(db) {
   if (!outboxColumns.has('ledger_event_id')) {
     db.exec('ALTER TABLE loan_events_outbox ADD COLUMN ledger_event_id INTEGER');
   }
+  if (!outboxColumns.has('event_version')) {
+    db.exec('ALTER TABLE loan_events_outbox ADD COLUMN event_version INTEGER NOT NULL DEFAULT 1');
+  }
+  if (!outboxColumns.has('payload_sha256')) {
+    db.exec("ALTER TABLE loan_events_outbox ADD COLUMN payload_sha256 TEXT NOT NULL DEFAULT ''");
+  }
+  const reclassColumns = new Set(db.prepare('PRAGMA table_info(loan_reclassifications)').all().map((c) => c.name));
+  if (!reclassColumns.has('operation_key')) {
+    db.exec("ALTER TABLE loan_reclassifications ADD COLUMN operation_key TEXT NOT NULL DEFAULT ''");
+  }
+  const modColumns = new Set(db.prepare('PRAGMA table_info(loan_modifications)').all().map((c) => c.name));
+  if (!modColumns.has('operation_key')) {
+    db.exec("ALTER TABLE loan_modifications ADD COLUMN operation_key TEXT NOT NULL DEFAULT ''");
+  }
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_loan_reclass_operation_key ON loan_reclassifications(operation_key) WHERE operation_key <> ''");
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_loan_mod_operation_key ON loan_modifications(operation_key) WHERE operation_key <> ''");
 }
 
 export function ensureLoanAppSchema(db) {

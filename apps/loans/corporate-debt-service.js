@@ -488,7 +488,7 @@ export function createCorporateLoanService(db) {
 
   // --- §3.1 Current vs. Non-Current Debt Reclassification (AASB 101 & AASB 101.74) ---
   function reclassifyLoanLiabilities(
-    { asOfDate = utcNowIso().slice(0, 10), entityId = 'default', ledgerId = 1, emitOutbox = true } = {},
+    { asOfDate = utcNowIso().slice(0, 10), entityId = 'default', ledgerId = 1, emitOutbox = true, operationKey = null } = {},
     { userId = 'system' } = {}
   ) {
     const cleanDate = String(asOfDate).slice(0, 10);
@@ -581,7 +581,35 @@ export function createCorporateLoanService(db) {
       });
     }
 
+    const derivedOperationKey = `loan:reclass:${entityId}:${ledgerId}:${cleanDate}:${totalCarryingCents}:${totalCurrentCents}:${totalNonCurrentCents}:${covenantBreachCount}:${autoReverseDate}`;
+    const opKey = String(operationKey || derivedOperationKey).trim();
+    if (opKey.length < 6) {
+      throw new CorporateLoanError('A stable operation key of at least 6 characters is required.', 400, 'IDEMPOTENCY_KEY_REQUIRED');
+    }
     return withTransaction(db, () => {
+      const existingReclass = db
+        .prepare('SELECT * FROM loan_reclassifications WHERE operation_key = ?')
+        .get(opKey);
+      if (existingReclass) {
+        let outboxEvent = null;
+        if (existingReclass.outbox_event_id) {
+          const row = db.prepare(`SELECT id, idempotency_key AS idempotencyKey, event_type AS eventType, status FROM loan_events_outbox WHERE id = ?`).get(existingReclass.outbox_event_id);
+          if (row) outboxEvent = { outboxEventId: Number(row.id), idempotencyKey: row.idempotencyKey, eventType: row.eventType, status: row.status, idempotentReplay: true };
+        }
+        return {
+          reclassificationId: Number(existingReclass.id),
+          asOfDate: existingReclass.as_of_date,
+          autoReverseDate: existingReclass.auto_reverse_date,
+          totalCarryingCents: Number(existingReclass.total_carrying_cents),
+          totalCurrentCents: Number(existingReclass.total_current_cents),
+          totalNonCurrentCents: Number(existingReclass.total_non_current_cents),
+          netImpactCents: Number(existingReclass.total_carrying_cents) - (Number(existingReclass.total_current_cents) + Number(existingReclass.total_non_current_cents)),
+          covenantBreachReclassifiedCount: Number(existingReclass.covenant_breach_reclassified_count),
+          breakdown: JSON.parse(existingReclass.breakdown_json || '[]'),
+          outboxEvent,
+          idempotentReplay: true,
+        };
+      }
       let outboxEvent = null;
       if (emitOutbox && totalCurrentCents > 0) {
         outboxEvent = enqueueLoanOutboxEvent(db, {
@@ -592,7 +620,8 @@ export function createCorporateLoanService(db) {
           effectiveDate: cleanDate,
           externalRef: `LOAN-RECLASS-${cleanDate}`,
           description: `Period-end Current vs. Non-Current debt reclassification as at ${cleanDate} (auto-reverses ${autoReverseDate})`,
-          idempotencyKey: `loan:reclass:${entityId}:${ledgerId}:${cleanDate}:${totalCurrentCents}`,
+          idempotencyKey: opKey,
+          requireExplicitIdempotencyKey: true,
           payload: {
             asOfDate: cleanDate,
             autoReverseDate,
@@ -614,8 +643,8 @@ export function createCorporateLoanService(db) {
           `INSERT INTO loan_reclassifications (
              as_of_date, entity_id, ledger_id, total_carrying_cents, total_current_cents,
              total_non_current_cents, covenant_breach_reclassified_count, auto_reverse_date,
-             breakdown_json, outbox_event_id, created_by
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+             breakdown_json, operation_key, outbox_event_id, created_by
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           cleanDate,
@@ -627,7 +656,8 @@ export function createCorporateLoanService(db) {
           covenantBreachCount,
           autoReverseDate,
           JSON.stringify(breakdown),
-          outboxEvent?.id || null,
+          opKey,
+          outboxEvent?.outboxEventId || outboxEvent?.id || null,
           String(userId)
         );
 
@@ -660,6 +690,7 @@ export function createCorporateLoanService(db) {
       revisedRepaymentType = null,
       reason = '',
       emitOutbox = true,
+      operationKey = null,
     } = {},
     { userId = 'system' } = {}
   ) {
@@ -669,11 +700,58 @@ export function createCorporateLoanService(db) {
       throw new CorporateLoanError(`Invalid modificationType "${modificationType}".`, 400);
     }
     const cleanEff = String(effectiveDate).slice(0, 10);
+    const cleanBreakInput = Math.max(0, Math.round(Number(breakCostCents || 0)));
+    const cleanModFeeInput = Math.max(0, Math.round(Number(modificationFeeCents || 0)));
+    const derivedOperationKey = crypto.createHash('sha256').update(JSON.stringify({
+      trancheId: Number(trancheId),
+      modType,
+      effectiveDate: cleanEff,
+      payoffPrincipalCents: Number(payoffPrincipalCents || 0),
+      breakCostCents: cleanBreakInput,
+      modificationFeeCents: cleanModFeeInput,
+      revisedAnnualRateBps: revisedAnnualRateBps ?? null,
+      revisedTermMonths: revisedTermMonths ?? null,
+      revisedRepaymentType: revisedRepaymentType ? String(revisedRepaymentType).toUpperCase() : null,
+      reason: String(reason || ''),
+    })).digest('hex');
+    const opKey = String(operationKey || derivedOperationKey).trim();
+    if (opKey.length < 6) {
+      throw new CorporateLoanError('A stable operation key of at least 6 characters is required.', 400, 'IDEMPOTENCY_KEY_REQUIRED');
+    }
 
     return withTransaction(db, () => {
       const tr = db.prepare('SELECT * FROM loan_tranches WHERE id = ?').get(Number(trancheId));
       if (!tr) throw new CorporateLoanError(`Tranche #${trancheId} not found.`, 404, 'TRANCHE_NOT_FOUND');
       if (tr.status !== 'ACTIVE') throw new CorporateLoanError('Tranche is not active.', 409);
+      const existingModification = db
+        .prepare('SELECT * FROM loan_modifications WHERE operation_key = ?')
+        .get(opKey);
+      if (existingModification) {
+        let outboxEvent = null;
+        if (existingModification.outbox_event_id) {
+          const row = db.prepare(`SELECT id, idempotency_key AS idempotencyKey, event_type AS eventType, status FROM loan_events_outbox WHERE id = ?`).get(existingModification.outbox_event_id);
+          if (row) outboxEvent = { outboxEventId: Number(row.id), idempotencyKey: row.idempotencyKey, eventType: row.eventType, status: row.status, idempotentReplay: true };
+        }
+        return {
+          modificationId: Number(existingModification.id),
+          trancheId: Number(existingModification.tranche_id),
+          modificationType: existingModification.modification_type,
+          scheduleVersion: Number(existingModification.schedule_version),
+          oldCarryingValueCents: Number(existingModification.old_carrying_value_cents),
+          newPvAtOrigEirCents: Number(existingModification.new_pv_at_orig_eir_cents),
+          pvDeltaPct: Number(existingModification.pv_delta_pct),
+          isSubstantialModification: Boolean(existingModification.is_substantial_modification),
+          accountingTreatment: existingModification.is_substantial_modification ? 'EXTINGUISHMENT' : 'NON_SUBSTANTIAL_MODIFICATION',
+          breakCostCents: Number(existingModification.break_cost_cents),
+          feeWriteoffCents: Number(existingModification.fee_writeoff_cents),
+          pnlGainLossCents: Number(existingModification.pnl_gain_loss_cents),
+          historicalRowCount: 0,
+          prospectiveRowCount: 0,
+          outboxEvent,
+          idempotentReplay: true,
+        };
+      }
+
 
       const fac = getMasterFacility(tr.facility_id);
       const activeSched = db
@@ -707,8 +785,8 @@ export function createCorporateLoanService(db) {
       let feeWriteoffCents = 0;
       let pnlGainLossCents = 0;
       let prospective = [];
-      const cleanBreak = Math.max(0, Math.round(Number(breakCostCents || 0)));
-      const cleanModFee = Math.max(0, Math.round(Number(modificationFeeCents || 0)));
+      const cleanBreak = cleanBreakInput;
+      const cleanModFee = cleanModFeeInput;
 
       if (modType === 'EARLY_REPAYMENT_FULL') {
         feeWriteoffCents = remainingUnamortFee;
@@ -812,27 +890,54 @@ export function createCorporateLoanService(db) {
         }
       }
 
+      let liabilityDerecognisedCents = 0;
+      let liabilityRecognisedCents = 0;
+      let settlementConsiderationCents = 0;
+      if (modType === 'EARLY_REPAYMENT_FULL') {
+        liabilityDerecognisedCents = oldCarryingValueCents;
+        settlementConsiderationCents = carryingPrincipal + cleanBreak;
+      } else if (modType === 'EARLY_REPAYMENT_PARTIAL') {
+        const payoff = Math.round(Number(payoffPrincipalCents || 0));
+        liabilityDerecognisedCents = payoff - feeWriteoffCents;
+        settlementConsiderationCents = payoff + cleanBreak;
+      } else if (isSubstantial) {
+        liabilityDerecognisedCents = oldCarryingValueCents;
+        liabilityRecognisedCents = carryingPrincipal;
+        settlementConsiderationCents = cleanModFee;
+      } else {
+        liabilityDerecognisedCents = oldCarryingValueCents;
+        liabilityRecognisedCents = newPvAtOrigEirCents;
+      }
+
       let outboxEvent = null;
       if (emitOutbox) {
-        const absAmt = Math.max(1, Math.abs(pnlGainLossCents) || Math.abs(payoffPrincipalCents) || carryingPrincipal);
         outboxEvent = enqueueLoanOutboxEvent(db, {
           eventType: 'LOAN_MODIFIED_OR_EXTINGUISHED',
+          eventVersion: 2,
           facilityId: fac.id,
           entityId: fac.entityId,
           ledgerId: fac.ledgerId,
           effectiveDate: cleanEff,
           externalRef: `${tr.tranche_code}-MOD-V${nextVersion}`,
           description: `${modType} on tranche ${tr.tranche_code} (${isSubstantial ? 'Extinguishment' : 'Modification'})`,
-          idempotencyKey: `loan:mod:${tr.id}:${modType}:${cleanEff}:v${nextVersion}`,
+          idempotencyKey: opKey,
+          requireExplicitIdempotencyKey: true,
           payload: {
             trancheId: tr.id,
             modificationType: modType,
             isSubstantialModification: isSubstantial,
             pvDeltaPct,
-            amountCents: absAmt,
+            scheduleVersion: nextVersion,
+            oldCarryingValueCents,
+            carryingPrincipalCents: carryingPrincipal,
+            newPvAtOrigEirCents,
+            liabilityDerecognisedCents,
+            liabilityRecognisedCents,
+            settlementConsiderationCents,
             pnlGainLossCents,
             breakCostCents: cleanBreak,
             feeWriteoffCents,
+            modificationFeeCents: cleanModFee,
           },
         });
       }
@@ -843,8 +948,8 @@ export function createCorporateLoanService(db) {
              tranche_id, modification_type, effective_date, recorded_at, schedule_version,
              old_carrying_value_cents, new_pv_at_orig_eir_cents, pv_delta_pct,
              is_substantial_modification, break_cost_cents, fee_writeoff_cents,
-             pnl_gain_loss_cents, reason, approved_by, outbox_event_id
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+             pnl_gain_loss_cents, reason, approved_by, operation_key, outbox_event_id
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           tr.id,
@@ -861,7 +966,8 @@ export function createCorporateLoanService(db) {
           pnlGainLossCents,
           String(reason || ''),
           String(userId),
-          outboxEvent?.id || null
+          opKey,
+          outboxEvent?.outboxEventId || outboxEvent?.id || null
         );
 
       return {
