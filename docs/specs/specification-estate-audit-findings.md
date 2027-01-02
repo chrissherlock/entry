@@ -8,7 +8,7 @@
 | Candidate inventory | [Specification Estate Inventory](specification-estate-inventory.md) |
 | Baseline | `b2aea848b3662793c02395f1c115ec2dc0a8059e` |
 | Review date | 2027-01-03 |
-| Review status | Initial cross-document findings. Full 329-candidate substantive audit remains in progress. |
+| Review status | Initial cross-document findings. Full 410-candidate substantive audit remains in progress. |
 
 ## 1. Executive summary
 
@@ -32,7 +32,7 @@ These findings are not a complete audit verdict for every document. The inventor
 | Severity | HIGH |
 | Disposition | Confirmed defect |
 | Affected area | Architecture decision authority, cross-reference integrity, security and domain governance |
-| Existing owner | No existing issue found in the targeted open-issue search; create a dedicated remediation issue |
+| Existing owner | [ #1442 — Assign unique permanent identifiers to all architecture decision records](https://github.com/chrissherlock/entry/issues/1442) |
 | Baseline | `b2aea848b3662793c02395f1c115ec2dc0a8059e` |
 
 **Evidence**
@@ -187,6 +187,171 @@ The completed folder name communicates delivery lifecycle, not necessarily wheth
 
 Review each historical plan, identify its current authority relationship, preserve unique rationale, and label it as historical/companion/superseded where appropriate. Link it to the current canonical document and do not delete it merely because it is old.
 
+
+### F-1432-007 — Canonical module specifications lack a consistent stable requirement-ID scheme
+
+| Attribute | Value |
+|---|---|
+| Severity | HIGH |
+| Disposition | Confirmed traceability defect |
+| Affected area | All 12 canonical module specifications, conformance mapping, workflow and UX traceability |
+| Existing owner | #1435 (module specification completion), #1439 (end-to-end requirement traceability) |
+
+**Evidence**
+
+The Specification Authority and Conformance Standard §4 requires unique, stable requirement identifiers. A pattern review of all 12 canonical module specification files found no consistent requirement-ID scheme. The search checked common requirement namespaces such as REQ, FR, NFR, SEC, ACC, BR, WF, UX, DATA and API. Isolated identifiers such as `INV-44`, `INV-001` and `INV-2026` occur in Books, Payables and Receivables material, but they are not a coherent module requirement catalogue.
+
+**Why this is a defect**
+
+Without stable requirement IDs, module requirements cannot be reliably traced to architecture decisions, workflows, UI interactions, implementation issues and verification evidence. Section numbering and prose references are not a durable substitute for requirement identity.
+
+**Required disposition**
+
+#1435 must introduce a consistent requirement-ID scheme for normative module requirements and apply it without changing requirement meaning. #1439 must define the cross-document traceability model and populate requirement-to-workflow/UI/implementation/test links. Preserve IDs across edits and moves. Do not assign IDs to implementation observations as if they were normative requirements.
+
+### F-1432-008 — Jurisdiction support and verification status are mixed into a scope document without a clear conformance boundary
+
+| Attribute | Value |
+|---|---|
+| Severity | MEDIUM |
+| Disposition | Confirmed document-role ambiguity |
+| Affected area | Tax jurisdiction scope, external obligations, module applicability and conformance evidence |
+| Existing owner | #1433 (capability/jurisdiction catalogue), #1436 (conformance status reconciliation) |
+
+**Evidence**
+
+`docs/specs/tax-jurisdictions-spec.md` is titled "Supported Tax Jurisdictions, Presets & Test Vectors". Its first section combines jurisdiction scope, tax presets and status values such as `Verified` and `Configurable (unverified for statutory filing)`. It lists Australia, United Kingdom, United States and Custom/Other, while the Module Specification Standard §4 §3 also names NZ and EU as jurisdictional behaviour to specify.
+
+The tax document does not establish a clear per-claim source commit, exact verification run and evidence link for each `Verified` status in the opening matrix.
+
+**Why this is a defect**
+
+Approved jurisdiction scope, normative tax behaviour and current implementation/conformance status are different concerns. Combining them makes it unclear whether a jurisdiction is an approved Entry commitment, a configurable capability, an implementation claim or a statutory-compliance assertion.
+
+**Required disposition**
+
+#1433 must establish the approved jurisdiction/entity/edition applicability catalogue and trace authoritative obligations. #1436 must move implementation support and verification status into a dated conformance record with exact evidence. The normative tax specification must retain complete target requirements only for approved scope and explicit deferrals.
+
+
+
+### F-1432-009 — Accepted cross-module security architecture cites ADR decisions still labelled as proposed
+
+| Attribute | Value |
+|---|---|
+| Severity | HIGH |
+| Disposition | Confirmed internal authority/status contradiction |
+| Affected area | Cross-module authentication, delegation, receiver enforcement and security-envelope architecture |
+| Existing owner | #1104 (security architecture), #1434 (shared-platform contract), #1436 (conformance reconciliation), [#1445 (ADR status reconciliation)](https://github.com/chrissherlock/entry/issues/1445) |
+
+**Evidence**
+
+`docs/specs/cross-module-security-architecture.md` declares itself an "Accepted — normative runtime contract" and identifies ADR-0028 through ADR-0032 and ADR-0036 as the accepted decision set.
+
+The full ADR index and 43 ADR files were compared for metadata status and decision heading. Confirmed examples include:
+- ADR-0015 and ADR-0020: the index says `Accepted & Implemented`, but the files say `Proposed`.
+- ADR-0028 Security and ADR-0029 Security: the index says `Proposed`, but the files say `Accepted`; both decision headings still say `Decision (proposed)`.
+- ADR-0029 Stock: the index says `Proposed — implementation and acceptance pending #1110`, but the file says `Accepted design` and tracks delivery separately.
+- ADR-0030: the index says `Proposed`, but the file says `Accepted` and the decision heading says `Decision (accepted)`.
+- ADR-0031 and ADR-0032: the index says `Proposed`, but the files say `Accepted` while their decision headings still say `Decision (proposed)`.
+- ADR-0037: the index says `Accepted & Implemented`, but the file says `Accepted — partially implemented` and records open schema-registry work under #1269.
+
+**Why this is a defect**
+
+The accepted architecture claims to rely on decisions that the ADR bodies still label as proposed. Reviewers cannot tell whether each decision was accepted in full, partially accepted, superseded or left open. The ADR index, individual records and companion security specification make different approval claims. This weakens the authority of the cross-module security contract and can leave implementers relying on unapproved details.
+
+**Required disposition**
+
+Reconcile each ADR's status, decision heading, open questions and consequences with the recorded #1104 outcome. If a decision was accepted, remove stale proposal wording and record the accepted decision and any deferred questions accurately. If it was not accepted, narrow the companion security specification's authority and identify the unresolved decision. Preserve the decision history.
+
+**ADR reconciliation work:** [#1445 — Reconcile ADR approval status, decision text and central index](https://github.com/chrissherlock/entry/issues/1445) now owns the complete status and decision-heading correction. [#1442](https://github.com/chrissherlock/entry/issues/1442) separately owns identifier uniqueness and renumbering.
+
+### F-1432-010 — Resource-subrole specification declares executable source code as its canonical source of truth
+
+| Attribute | Value |
+|---|---|
+| Severity | HIGH |
+| Disposition | Confirmed authority-boundary conflict |
+| Affected area | Capability vocabulary, Permission DAG, SoD, role composition and module authorization |
+| Existing owner | #1434 (shared-platform contracts), #1435 (module specifications), #1439 (traceability), #1440 (specification governance) |
+
+**Evidence**
+
+`docs/specs/resource-subroles-catalog.md` declares itself a "Normative Reference" but also states:
+
+`Canonical Source of Truth: src/models/auth/permission-graph.js`
+
+It then describes the live capability and subrole counts as facts from the executable registry.
+
+The Specification Authority and Conformance Standard §2 says implementation is evidence, not the source of intended requirements. Its §3 separates normative specifications from implementation.
+
+**Why this is a defect**
+
+If the code registry is treated as the authority, a code change can silently alter the permitted capability model without a reviewed specification change. The normative catalogue and executable registry can drift, and a reviewer cannot determine which one controls when they disagree.
+
+**Required disposition**
+
+Define the normative capability/subrole requirements and stable identifiers in the approved specification. Treat the executable registry as the implementation representation that must conform to those requirements. Add a bidirectional conformance check and an explicit exception process for approved capability changes. Retain code as the runtime source for what is currently loaded, not the authority for what Entry requires.
+
+
+
+### F-1432-011 — Cross-module current-state inventories are not consistently pinned to the source state they describe
+
+| Attribute | Value |
+|---|---|
+| Severity | MEDIUM |
+| Disposition | Confirmed evidence-freshness defect |
+| Affected area | Cross-module producer inventory, initiating-principal provenance, interaction registry and conformance claims |
+| Existing owner | #1434 (shared-platform contracts), #1436 (conformance reconciliation), #1439 (traceability) |
+
+**Evidence**
+
+- `docs/specs/trusted-event-initiating-principal-inventory.md` says it is a current-state source inventory reviewed against `main` on 2026-12-29. Issue #1102 was closed on 2026-12-30 with a documented implementation across additional producer paths and Books ingress/provenance enforcement. The inventory's review predates that completion.
+- `docs/specs/cross-module-producer-trace-register.md` declares its 83-interaction counts verified against `main` and identifies registry version 2.3.0, but does not pin the source commit SHA or audit date in its opening metadata.
+
+**Why this is a defect**
+
+A mutable branch name and a registry version alone do not identify the complete source state used for a conformance claim. A current-state inventory reviewed before a material issue closes may no longer represent the current producer landscape. Readers cannot reproduce or safely rely on the stated status.
+
+**Required disposition**
+
+#1436 must assign each conformance/current-state register an exact source commit, review date, evidence/test references and freshness rule. Re-audit the initiating-principal inventory against the post-#1102 source state, reconcile Stock/Payroll and other producer classifications, and record remaining non-outbox audit adoption separately. Keep normative target requirements in the governing contracts.
+
+
+### F-1432-012 — Canonical module specifications embed implementation/conformance status despite the module registry's authority boundary
+
+| Attribute | Value |
+|---|---|
+| Severity | HIGH |
+| Disposition | Confirmed cross-document authority inconsistency |
+| Affected area | All canonical module specifications, module-specification authority, implementation/conformance records |
+| Existing owner | #1435 (normative module specifications), #1436 (implementation conformance reconciliation) |
+
+**Evidence**
+
+`docs/specs/modules/README.md` explicitly states:
+- each module specification defines the complete normative target contract independently of current implementation;
+- implementation status, source-backed producer state and conformance evidence belong in linked registers and audits, not in normative requirements;
+- the Cross-Module Accounting Posting Rules Register centrally audits posting behaviour and implementation status.
+
+Individual module specifications nevertheless contain current-state implementation claims, including:
+- `entry-assets.md`: "Current implementation status — Treasury and Tax boundaries" and jurisdiction rows titled "Key Rules Implemented in Entry.Assets".
+- `entry-investments.md`: "Current implementation status — module edges" and "Key Rules Implemented in Entry.Investments".
+- `entry-lease.md`: "Current cross-module implementation status (source review 2026-12-29)" and source-verified producer/receiver status.
+- `entry-loan.md`: "Current implementation status — cross-module edges" and "Key Rules Implemented in Entry.Loan".
+- `entry-pay.md`: current implementation status and explicit not-implemented external integrations.
+- `entry-projects.md`: current implementation-status subsections, delivery dispositions such as IMPLEMENTED/verified, and source-backed hand-off claims.
+- `entry-payables.md`: current implementation status for module edges.
+
+The module specification standard also requires source-audit/provenance metadata, but that does not make the current implementation state part of the normative target contract.
+
+**Why this is a defect**
+
+Current implementation claims become stale as code and PRs change. Their presence inside normative module specifications can cause readers to mistake a partial or historical implementation state for the required target behaviour, or to edit requirements to match a transient implementation. It also duplicates the central conformance register and can produce conflicting status claims.
+
+**Required disposition**
+
+#1435 must preserve normative business rules and target requirements while removing or clearly separating current-state implementation/conformance sections. #1436 must reconcile those sections into dated conformance registers with exact baseline commits, tests, source evidence and issue links. Keep source-audit provenance only where it establishes the document's review history; it must not be treated as proof of conformance.
+
 ## 3. Structural review of canonical module specifications
 
 The 12 canonical files listed by `docs/specs/modules/README.md` were checked for the Module Specification Standard's visible structural baseline.
@@ -220,7 +385,7 @@ This is a structural check only. It does not assign COMPLIANT status to any modu
 
 | Finding | Existing issue / workstream | Required handling |
 |---|---|---|
-| F-1432-001 | No matching open issue found in targeted search | Create dedicated ADR identifier remediation issue |
+| F-1432-001 | #1442 | Renumber duplicate ADR identifiers and repair references |
 | F-1432-002 | #1437, #1438, #1440 | Resolve standard sequencing and authority in the governance/UX work |
 | F-1432-003 | #1433 | Establish approved capability and jurisdiction scope |
 | F-1432-004 | #1434, #1436, #1109 | Separate normative event contracts from implementation/conformance records |
@@ -233,8 +398,8 @@ This is a structural check only. It does not assign COMPLIANT status to any modu
 |---|---|
 | Audit method | Drafted and reviewed against representative document types |
 | Markdown candidate enumeration | Complete for the baseline Git tree: 286 files |
-| Non-Markdown candidate enumeration | Initial path-based set: 43 files |
-| Total candidate records | 329 |
+| Non-Markdown candidate enumeration | 43 documentation/visual/schema files, 47 shared identity/authorization/ERP source files and 34 UX DSL/PDF/screenshot artefacts |
+| Total candidate records | 410 |
 | Exact content-derived titles / declared authority / ownership | Incomplete |
 | Machine-readable registry and contract content review | Incomplete |
 | Full ADR review and decision-reference validation | Incomplete |
