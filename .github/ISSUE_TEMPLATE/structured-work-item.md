@@ -100,9 +100,11 @@ labels: []
 | AC-01 — [Group outcome] | [n] / [n] | [percentage] | [ACCEPTED / IN PROGRESS / BLOCKED] |
 
 ### Gate evidence
+Keep each evidence cell to one or two short sentences, normally no more than about 200 characters. Put full commands, inventories and details under the gate's Completed work and evidence item or in the Evidence / verification table.
+
 | Gate | Current status | Exact evidence / remaining action |
 |---|---|---|
-| AC-01.1 — [Gate] | [VERIFIED / IMPLEMENTED—UNVERIFIED / VERIFICATION PENDING / BLOCKED / NOT STARTED] | [Commit, command/workflow, run URL, result, limitations or next action] |
+| AC-01.1 — [Gate] | [VERIFIED / IMPLEMENTED—UNVERIFIED / VERIFICATION PENDING / BLOCKED / NOT STARTED] | [Concise result or next action. Put detail under the gate item] |
 
 ### Blockers and deferred dispositions
 - [Named blocker, approved N/A/deferred decision, owner and next action; or None]
