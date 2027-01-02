@@ -9,6 +9,7 @@ import { mapOutboxRecoveryRows } from '../../packages/shared-outbox/recovery.js'
 import { fileURLToPath } from 'node:url';
 import { openPayablesDatabase } from './db.js';
 import { createPayablesService, PayablesError } from './service.js';
+import { evaluateCrossModuleAuthority } from '../../src/models/shared/cross-module-security.js';
 import {
   resolveTrustedErpBooksBaseUrl,
   resolveTrustedTreasuryBaseUrl,
@@ -625,6 +626,26 @@ export function createPayablesApp({
           code: 'UNTRUSTED_STOCK_PRODUCER',
         });
       }
+      const decision = evaluateCrossModuleAuthority({
+        envelopeHeader: req.headers['x-entry-security-envelope'] || '',
+        legacyModuleAuthHeader: '',
+        expectedRecipientModule: 'entry.books.ap',
+        expectedCapability: 'payables:stock_receipt:confirm',
+        producerModule: 'entry.stock',
+        producerGuid: moduleGuid,
+        idempotencyKey,
+        tenantErpGuid: req.identityContext?.tenantErpGuid || req.system?.erpGuid || '',
+        ledgerId: req.body?.ledgerId === undefined || req.body?.ledgerId === null ? null : Number(req.body.ledgerId),
+        transport: 'async',
+        allowLegacyV1: false,
+      });
+      if (!decision.allowed) {
+        return res.status(403).json({
+          error: decision.reason,
+          code: 'UNTRUSTED_STOCK_PRODUCER',
+        });
+      }
+      req.crossModuleAuth = decision;
       const result = getContext(req).service.ingestStockGoodsReceiptConfirmation({
         ...(req.body ?? {}),
         idempotencyKey,
