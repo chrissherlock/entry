@@ -82,7 +82,9 @@ flowchart LR
 ### 2.2 Account & Ledger Decisions
 
 `Entry.Loan` emits semantic account roles resolved by `Entry.Books`:
-- `loan.principal_payable` (default `2400` Loan Principal Payable — control account)
+- `loan.borrowings_current` — canonical control role for the current portion of carrying borrowing liability. Scope is `ledger, entity` and cardinality is `1`.
+- `loan.borrowings_non_current` — canonical control role for the non-current portion of carrying borrowing liability. Scope is `ledger, entity` and cardinality is `1`.
+- `loan.principal_payable` — legacy module posting-mapping key that resolves to the admitted current and non-current roles according to maturity. It is not a canonical role ID or alias.
 - `loan.interest_expense` (default `5600` Interest Expense)
 - `loan.establishment_fee_expense` (default `5620` Borrowing Costs)
 - `loan.extinguishment_gain_loss` (default `5920` Debt Modification Gain/Loss)
@@ -171,11 +173,20 @@ stateDiagram-v2
 
 | Event Type | Trigger | Debit Account Role | Credit Account Role | Tax Treatment |
 | :--- | :--- | :--- | :--- | :--- |
-| `loan.drawdown` | Initial facility drawdown or redraw | `treasury.cash_at_bank` | `loan.principal_payable` (`2400`) | `NONE` |
-| `loan.interest_accrued` | Monthly interest capitalisation | `loan.interest_expense` (`5600`) | `loan.principal_payable` (`2400`) | `NONE` (input-taxed financial supply) |
-| `loan.repayment` | Scheduled or extra loan repayment | `loan.principal_payable` (`2400`) | `treasury.cash_at_bank` (`1000`) | `NONE` |
-| `loan.fee_charged` | Establishment or ongoing bank fee | `loan.establishment_fee_expense` (`5620`) | `loan.principal_payable` (`2400`) or `treasury.cash_at_bank` | `NONE` |
-| `loan.modification_extinguished` | AASB 9 ≥ 10% substantial modification | Old `loan.principal_payable` (+ loss if DR) | New `loan.principal_payable` (+ gain if CR) | `NONE` |
+| `loan.drawdown` | Initial facility drawdown or redraw | `treasury.cash_at_bank` | `loan.borrowings_current` or `loan.borrowings_non_current` (Books-derived from maturity facts) | `NONE` |
+| `loan.interest_accrued` | Monthly interest capitalisation | `loan.interest_expense` (`5600`) | `loan.borrowings_current` or `loan.borrowings_non_current` (Books-derived from maturity facts) | `NONE` (input-taxed financial supply) |
+| `loan.repayment` | Scheduled or extra loan repayment | `loan.borrowings_current` or `loan.borrowings_non_current` (Books-derived from maturity facts) | `treasury.cash_at_bank` (`1000`) | `NONE` |
+| `loan.fee_charged` | Establishment or ongoing bank fee | `loan.establishment_fee_expense` (`5620`) | `loan.borrowings_current` or `loan.borrowings_non_current` (Books-derived from maturity facts) or `treasury.cash_at_bank` | `NONE` |
+| `loan.modification_extinguished` | AASB 9 ≥ 10% substantial modification | Old `loan.borrowings_current` / `loan.borrowings_non_current` (+ loss if DR) | New `loan.borrowings_current` / `loan.borrowings_non_current` (+ gain if CR) | `NONE` |
+
+### 5.1 Loan borrowing control-role contract (#1298)
+
+- **Admitted roles:** `loan.borrowings_current` carries the current portion due within 12 months or forced current by an unresolved covenant breach. `loan.borrowings_non_current` carries the remainder. Both are liabilities owned by `entry.loan`, non-contra, scoped by `ledger` and `entity`, with cardinality `1` per scope and effective-dated assignments.
+- **Excluded candidates:** Canonical admission excludes a single combined principal role and producer `BORROWINGS_CURRENT`/`BORROWINGS_NON_CURRENT` instructions. P&L expense mappings, standalone interest-payable roles and per-facility or per-tranche control roles are also excluded.
+- **Authoritative source:** Master-facility tranche schedules (`loan_tranches`, `loan_tranche_schedules`) determine carrying principal less unamortised fees and the 12-month current split. Legacy facility schedules (`loan_facilities`, `loan_daily_schedules`) remain a facility-level source only when disjoint from master facility identity. Duplicate identity fails closed.
+- **Reconciliation invariant:** `loan.borrowings_current + loan.borrowings_non_current = totalCarryingCents` for the ledger and entity at the effective date. Pending delivery rows from `loan_events_outbox` adjust timing only. Mixed currency, ambiguous roles, duplicate facility identity or unexplained variance fails closed.
+- **Lifecycle:** Drawdown, interest capitalisation, repayment, reclassification, modification, extinguishment, partial or full settlement, correction, reversal and closure preserve sign, currency, effective date and lineage. Reclassification moves value between the two roles without changing total carrying liability.
+- **Books authority:** Books resolves both roles from its own role registry and assignments and ignores producer `journalLinesSpec`. Missing, ambiguous or identical current and non-current assignments fail closed.
 
 ---
 
@@ -346,7 +357,7 @@ Base path: `/loans/api/v1`.
 | `POST /facilities/:id/modifications/aasb9-test` | Execute AASB 9.3.3.2 10% modification test | `loan:facility:approve` |
 | `GET /disclosures/net-debt` | Generate AASB 7 / 107 Net Debt and maturity disclosure pack | `loan:facility:read` |
 | `POST /outbox/enqueue` · `POST /outbox/dispatch` | Enqueue and dispatch outbox events to `Entry.Books` | `loan:outbox:dispatch` |
-| `GET /reconciliation/control-balances?asOf=YYYY-MM-DD` | Tie out total facility principal to Books account `2400` | `loan:facility:read` |
+| `GET /reconciliation/control-balances?asOf=YYYY-MM-DD` | Tie out Loan carrying borrowing balances to the admitted current and non-current Books roles | `loan:facility:read` |
 
 ---
 
@@ -408,7 +419,7 @@ Base path: `/loans/api/v1`.
 | `LOAN_OFFSET_TREASURY_UNAVAILABLE` | `503` | `Entry.Treasury` daily-balance endpoint timed out or unreachable | Retry recompute once Treasury is healthy; never assume \$0 offset silently. |
 | `LOAN_RATE_GAP_DETECTED` | `422` | Requested audit window contains calendar dates with no active rate period | Add the missing effective-dated rate period before running the audit. |
 | `LOAN_STATEMENT_VARIANCE_EXCEEDED` | `200` (flagged) | Computed interest differs from bank statement beyond tolerance (default ±\$0.05) | Inspect day-by-day drilldown for value-date mismatches or bank calculation errors. |
-| `LOAN_CONTROL_TIE_OUT_MISMATCH` | `409` | Sum of active facility principals differs from Books `2400` balance | Inspect pending/dead-lettered outbox events in Reconciliation before posting adjustments. |
+| `LOAN_CONTROL_TIE_OUT_MISMATCH` | `409` | Loan carrying borrowing balances differ from Books current plus non-current role balances | Inspect pending/dead-lettered outbox events and role assignments in Reconciliation before posting adjustments. |
 
 ---
 

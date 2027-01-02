@@ -525,6 +525,13 @@ Every cross-module journal maintains **three distinct IDs** (never conflated):
 - **Reconciliation:** Books queries Leasing `GET /api/v1/reconciliation/control-balances` through the reconciliation bridge for `LEASE_LIABILITY`, optional split `LEASE_LIABILITY_CURRENT`/`LEASE_LIABILITY_NON_CURRENT`, `ROU_ASSET` and `NOVATED_PACKAGING_POOL`, with per-role pending outbox net. Pending compatible events produce `TIMING_DIFFERENCE` with zero unexplained variance; rejected dead-letters produce `OUT_OF_BALANCE`.
 - **Evidence:** `test/integration/books/leasing-enterprise-ledger-events.test.js` and `test/integration/cross-module/leasing-books-posting-contract-e2e.test.js`.
 
+### Loan-to-Books control-role contract (#1298)
+
+- **Admitted roles:** Books resolves `loan.borrowings_current` and `loan.borrowings_non_current`, both owned by `entry.loan`, liability class, non-contra, scope `ledger, entity`, cardinality `1` per scope with effective-dated assignments (#1298, accepted by #598).
+- **Producer authority boundary:** `LOAN_LIABILITY_RECLASSIFIED` and `LOAN_MODIFIED_OR_EXTINGUISHED` facts drive Books-owned journal derivation. Books ignores producer `journalLinesSpec` role instructions and never infers a control role from account code or name.
+- **Reconciliation:** Books tie-out compares the two role balances with Loan `GET /api/v1/reconciliation/control-balances`; `loan.borrowings_current + loan.borrowings_non_current` must equal total carrying borrowing liability with pending outbox timing adjustment. Missing, ambiguous or identical current/non-current assignments fail closed.
+- **Status:** Role admission is complete under #1298. The fixed Books handler branches and seeded Loan posting-rule presets remain tracked separately under #1112.
+
 ---
 
 ## 8. Permissions, Permission Sets & Capability Graph
