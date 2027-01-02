@@ -40,6 +40,9 @@ export const MODULE_ROUTE_RULES = Object.freeze([
   Object.freeze({ method: 'GET', path: '/api/v1/alerts/critical-dates', pattern: "^/api/v1/alerts/critical-dates$", node: 'loans:facility:read' }),
   Object.freeze({ method: 'POST', path: '/api/v1/master-facilities/:id/documents', pattern: "^/api/v1/master-facilities/[^/]+/documents$", node: 'loans:facility:create' }),
   Object.freeze({ method: 'GET', path: '/api/v1/master-facilities/:id/documents', pattern: "^/api/v1/master-facilities/[^/]+/documents$", node: 'loans:facility:read' }),
+  Object.freeze({ method: 'POST', path: '/api/v1/tranches/:id/hedges/:hedgeId/refresh', pattern: "^/api/v1/tranches/[^/]+/hedges/[^/]+/refresh$", node: 'loans:facility:create' }),
+  Object.freeze({ method: 'POST', path: '/api/v1/tranches/:id/hedges/:hedgeId/unlink', pattern: "^/api/v1/tranches/[^/]+/hedges/[^/]+/unlink$", node: 'loans:facility:create' }),
+  Object.freeze({ method: 'GET', path: '/api/v1/reconciliations/hedge-instruments', pattern: "^/api/v1/reconciliations/hedge-instruments$", node: 'loans:facility:read' }),
   Object.freeze({ method: 'GET', path: '/api/v1/config', pattern: "^/api/v1/config$", node: 'loans:facility:read' }),
   Object.freeze({ method: 'PUT', path: '/api/v1/config', pattern: "^/api/v1/config$", node: 'loans:facility:create' }),
 ]);

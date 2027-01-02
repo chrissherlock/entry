@@ -10,6 +10,7 @@ import { resolveTrustedProducerModuleGuid } from '../../src/models/shared/produc
 import { fileURLToPath } from 'node:url';
 import { openInvestmentsDatabase } from './db.js';
 import { createInvestmentsService, InvestmentsError } from './service.js';
+import { evaluateCrossModuleAuthority } from '../../src/models/shared/cross-module-security.js';
 import {
   resolveTrustedErpBooksBaseUrl,
   UntrustedServiceUrlError,
@@ -77,17 +78,82 @@ export function createInvestmentsApp({ express, dataDir, inMemory = false, resol
     router.use(createModuleRouteAuthority({ moduleKey: 'entry.investments', rules: MODULE_ROUTE_RULES, requireCapabilityNode }));
   }
 
+  function verifySecuritiesReadScope(req, res) {
+    const rawEnvelope = req.headers['x-entry-security-envelope'];
+    if (rawEnvelope) {
+      const decision = evaluateCrossModuleAuthority({
+        envelopeHeader: rawEnvelope,
+        legacyModuleAuthHeader: '',
+        expectedRecipientModule: 'entry.investments',
+        expectedCapability: 'loans:hedge_instrument:read',
+        producerModule: 'entry.loans',
+        producerGuid: req.headers['x-module-guid'] || '',
+        idempotencyKey: req.headers['idempotency-key'] || '',
+        tenantErpGuid: req.identityContext?.tenantErpGuid || req.system?.erpGuid || '',
+        ledgerId: req.headers['x-ledger-id'] ? Number(req.headers['x-ledger-id']) : null,
+        transport: 'sync',
+        allowLegacyV1: false,
+      });
+      if (!decision.allowed) {
+        res.status(decision.status || 403).json({ error: decision.reason, code: decision.code });
+        return false;
+      }
+      req.crossModuleAuth = decision;
+    }
+    return true;
+  }
+
+  function verifySecurityBookScope(req, res, security) {
+    const trustedBook = String(resolveSystemSlug?.(req) || req?.system?.slug || req?._forcedSlug || 'default').trim();
+    const requested = [req.query.bookId, req.query.entityId, req.headers['x-book-id'], req.headers['x-entity-id']]
+      .filter((value) => value !== undefined && value !== null && String(value).trim() !== '')
+      .map((value) => String(value).trim());
+    if (requested.some((value) => value.toLowerCase() !== trustedBook.toLowerCase())) {
+      res.status(403).json({ error: 'Requested Investments book or entity scope is not authorized.', code: 'INVESTMENTS_INSTRUMENT_SCOPE_FORBIDDEN' });
+      return false;
+    }
+    if (String(security.bookId || '').toLowerCase() !== trustedBook.toLowerCase()) {
+      res.status(403).json({ error: 'Investments instrument belongs to a different book or entity.', code: 'INVESTMENTS_INSTRUMENT_SCOPE_FORBIDDEN' });
+      return false;
+    }
+    return true;
+  }
+
   router.get('/api/v1/securities', authMw, (req, res) => {
     try {
       const rows = getContext(req).investmentsDb
         .prepare(`
           SELECT id, book_id AS bookId, ticker, name, asset_class AS assetClass,
-                 exchange_code AS exchangeCode, currency
+                 exchange_code AS exchangeCode, currency, instrument_type AS instrumentType,
+                 lifecycle_status AS lifecycleStatus, effective_from AS effectiveFrom,
+                 effective_to AS effectiveTo, version, updated_at AS updatedAt
           FROM investment_securities
           ORDER BY ticker ASC
         `)
         .all();
       res.json({ securities: rows });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/securities/:id', authMw, (req, res) => {
+    try {
+      if (!verifySecuritiesReadScope(req, res)) return;
+      const security = getContext(req).service.getSecurity(req.params.id);
+      if (!verifySecurityBookScope(req, res, security)) return;
+      res.json({ instrument: security });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.put('/api/v1/securities/:id', authMw, (req, res) => {
+    try {
+      if (!verifySecuritiesReadScope(req, res)) return;
+      const existing = getContext(req).service.getSecurity(req.params.id);
+      if (!verifySecurityBookScope(req, res, existing)) return;
+      res.json({ instrument: getContext(req).service.updateSecurityLifecycle(req.params.id, req.body ?? {}) });
     } catch (err) {
       handleError(res, req, err);
     }

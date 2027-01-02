@@ -20,6 +20,12 @@ export function ensureInvestmentsSchema(db) {
       asset_class   TEXT NOT NULL DEFAULT 'EQUITY' CHECK (asset_class IN ('EQUITY', 'ETF', 'MANAGED_FUND', 'CASH_TRUST')),
       exchange_code TEXT NOT NULL DEFAULT 'ASX',
       currency      TEXT NOT NULL DEFAULT 'AUD',
+      instrument_type TEXT NOT NULL DEFAULT 'EQUITY',
+      lifecycle_status TEXT NOT NULL DEFAULT 'ACTIVE',
+      effective_from TEXT,
+      effective_to TEXT,
+      version INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
       created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
       UNIQUE (book_id, ticker, exchange_code)
     );
@@ -87,6 +93,14 @@ export function ensureInvestmentsSchema(db) {
       created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
   `);
+
+  const securityColumns = new Set(db.prepare('PRAGMA table_info(investment_securities)').all().map((column) => column.name));
+  if (!securityColumns.has('instrument_type')) db.exec("ALTER TABLE investment_securities ADD COLUMN instrument_type TEXT NOT NULL DEFAULT 'EQUITY'");
+  if (!securityColumns.has('lifecycle_status')) db.exec("ALTER TABLE investment_securities ADD COLUMN lifecycle_status TEXT NOT NULL DEFAULT 'ACTIVE'");
+  if (!securityColumns.has('effective_from')) db.exec('ALTER TABLE investment_securities ADD COLUMN effective_from TEXT');
+  if (!securityColumns.has('effective_to')) db.exec('ALTER TABLE investment_securities ADD COLUMN effective_to TEXT');
+  if (!securityColumns.has('version')) db.exec('ALTER TABLE investment_securities ADD COLUMN version INTEGER NOT NULL DEFAULT 1');
+  if (!securityColumns.has('updated_at')) db.exec("ALTER TABLE investment_securities ADD COLUMN updated_at TEXT NOT NULL DEFAULT '2027-01-01T00:00:00Z'");
 
   const tradeColumns = db.prepare('PRAGMA table_info(investment_trades)').all();
   if (!tradeColumns.some((column) => column.name === 'ledger_id')) {
