@@ -62,6 +62,12 @@ test('Entry.Loan Remediation §8 Kestrel Scenarios: Covenants, IRS Hedge Sensiti
     // 1. Loan-to-Hedge Linkage: hedge $15M Term Tranche with AONIA IRS @ 6.25% all-in hedged rate
     linkTrancheToHedge(db, termTranche.tranche.id, {
       hedgeInstrumentRef: 'IRS-AONIA-2029-01',
+      investmentsInstrumentId: 1,
+      instrumentSnapshot: {
+        id: 1, bookId: 'default', ticker: 'IRS-AONIA-2029-01',
+        instrumentType: 'INTEREST_RATE_SWAP', lifecycleStatus: 'ACTIVE', version: 1,
+        effectiveFrom: '2025-01-01', effectiveTo: '2030-12-31',
+      },
       notionalCents: 1_500_000_000,
       fixedSwapRateBps: 625,
     });

@@ -53,7 +53,7 @@ flowchart LR
 
 - **Treasury→Loans:** Loan calls Treasury's published API endpoint over HTTP even in a same-process deployment. The request uses the `loans:offset_balance:read` capability and a signed security envelope. The route rejects caller-supplied balance arrays and checks facility offset-account ownership. The business fact is daily end-of-day cleared offset-account balances, not a general cash or ledger balance.
 - **Loans→Tax:** Declared target only. Tax has an ingestion receiver, but no current Loan producer or delivery adapter was located. See #1037 AC-06.
-- **Loans↔Investments:** Loan stores local hedge instrument references and calculates exposure, but does not validate the referenced instrument against Investments. The formal identity/lifecycle contract is tracked by #1124 and must align with #1109/#1104.
+- **Loans↔Investments:** Loan reads authoritative Investments instruments through the signed `loans:hedge_instrument:read` contract. Loan persists instrument ID, version, lifecycle status, effective dates, retrieved timestamp and snapshot lineage. Unknown, wrong-scope, inactive, ineligible or not-effective instruments fail closed. See #1124.
 - **Loans↔Assets:** Loan stores collateral references locally. A reference string does not establish an Assets-module interface; do not infer one for collateral that may be external to Entry.
 
 ### 1.3 Module Scope (In-Scope vs. Out-of-Scope)
@@ -97,7 +97,7 @@ flowchart LR
 3. **Personal vs. Business Context:** Personal books highlight **Home Loan & Offset Auditor** (tied to Discovery anchor `home_loan_mortgage`); Business books highlight **Corporate Debt Facilities, Covenants & AASB 7/107 Net Debt**.
 
 ### 2.4 Design Decisions Grounded in Completed & Active Devdocs Plans
-- **Entry.Loan Remediation Blueprint** ([2026-12-15-entry_loan_remediation_plan.md](../../../devdocs/plans/completed/2026-12-15-entry_loan_remediation_plan.md)): Establishes AASB 101 Current vs. Non-Current debt reclassification, master facility & multi-tranche drawdowns, AASB 9 10% modification/refinancing engine, AASB 7/107 statutory disclosures, automated covenant monitoring, planned loan-to-hedge linkage with `Entry.Investments`, and the Collateral / PPSR Security & Guarantee register. The current `loan_hedge_links.hedge_instrument_ref` is a Loan-owned reference; authoritative Investments instrument validation/lifecycle integration is not implemented and is tracked by [#1124](https://github.com/chrissherlock/entry/issues/1124).
+- **Entry.Loan Remediation Blueprint** ([2026-12-15-entry_loan_remediation_plan.md](../../../devdocs/plans/completed/2026-12-15-entry_loan_remediation_plan.md)): Establishes AASB 101 Current vs. Non-Current debt reclassification, master facility & multi-tranche drawdowns, AASB 9 10% modification/refinancing engine, AASB 7/107 statutory disclosures, automated covenant monitoring, planned loan-to-hedge linkage with `Entry.Investments`, and the Collateral / PPSR Security & Guarantee register. Loan hedge links now validate authoritative Investments instruments and persist source ID, version and snapshot lineage under #1124. Controlled refresh, unlink, replacement and reconciliation preserve Loan-owned exposure calculations.
 - **Bank Interest Audit Engine Spec** ([2026-12-12-technical_specification_entry_loan_bank_interest_audit_engine.md](../../../devdocs/plans/completed/2026-12-12-technical_specification_entry_loan_bank_interest_audit_engine.md)): Specifies exact daily integer-cent offset interest verification and bank statement variance diagnostics.
 
 ---
@@ -482,3 +482,13 @@ The Books receiver's immutable v1 payload artifacts for Loans are published in `
 - `AC-06`: `test/integration/modules/loans/loan-remediation-tier1.test.js` covers below-threshold and substantial modification, gain/loss, fee write-off, approval boundaries and persisted evidence; `test/integration/cross-module/loan-books-posting-contract.test.js` covers v3 maturity-split accounting facts and replay conflicts.
 - `AC-07`: `test/integration/modules/loans/loan-remediation-tier1.test.js` covers AASB 7 maturity buckets, AASB 107 roll-forward, net debt and payoff; `test/unit/modules/loans/loan-interest-audit-engine.test.js` covers transfer impact and repayment strategy simulation.
 - `AC-08`: `test/integration/modules/loans/loan-boundary-scope-and-treasury-api.test.js` and `test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js` cover scoped controls and API-only Treasury and Books boundaries.
+
+## Loan hedge instrument contract (#1124)
+
+- **Direction:** Loan reads Investments instrument detail over signed HTTP. Investments never writes Loan tables.
+- **Authority:** Producer `entry.loans` uses capability `loans:hedge_instrument:read` for recipient `entry.investments`. Closed #1104 and #1102/#1103 govern security, provenance and audit.
+- **Required instrument facts:** instrument ID, book/entity scope, ticker, instrument type, lifecycle status, version, effective dates, currency and name.
+- **Eligibility:** Accepted hedge types are `INTEREST_RATE_SWAP`, `CROSS_CURRENCY_SWAP`, `INTEREST_RATE_CAP`, `INTEREST_RATE_FLOOR` and `OTHER_HEDGE`. Only `ACTIVE` instruments effective on the hedge date are accepted.
+- **Persistence:** `loan_hedge_links` persists `investments_instrument_id`, `instrument_version`, lifecycle status, effective dates, retrieved timestamp, snapshot JSON, actor, correlation ID and operation key.
+- **Lifecycle:** `POST /api/v1/tranches/:id/hedges` validates the instrument and requires an idempotency key. `POST .../refresh` updates the snapshot. `POST .../unlink` marks the link unlinked. A replacement link marks the old link replaced without deletion. `GET /api/v1/reconciliations/hedge-instruments` classifies missing, inactive, wrong-scope, version-changed and stale links.
+- **Failure behaviour:** Missing snapshot, ineligible type, non-active status, wrong book scope, non-effective dates, unavailable Investments service and idempotency conflicts fail closed. No existing link is rewritten or deleted automatically.

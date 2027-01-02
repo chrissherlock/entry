@@ -27,6 +27,8 @@ import {
   getLoanControlBalances,
 } from './outbox-dispatcher.js';
 import { createCorporateLoanService, CorporateLoanError } from './corporate-debt-service.js';
+import { fetchInvestmentsInstrument, LoanInvestmentsApiError } from './investments-api-client.js';
+import { listHedgeLinks, unlinkHedgeLink, refreshHedgeInstrumentLink, reconcileHedgeInstrumentLinks } from './hedge-and-collateral.js';
 import {
   addCovenantRule,
   evaluateFacilityCovenants,
@@ -608,15 +610,100 @@ export function createLoanApp({
     } catch (err) { handleCorpErr(res, err); }
   });
 
-  router.post('/api/v1/tranches/:id/hedges', requireAuth, (req, res) => {
+  function loanHedgeBookId(req) {
+    return String(resolveSystemSlug?.(req) || req.system?.slug || req._forcedSlug || resolveLoanEntityId(req) || 'default').trim() || 'default';
+  }
+
+  async function readHedgeInstrument(req, instrumentId, bookId) {
+    return fetchInvestmentsInstrument({
+      req,
+      instrumentId,
+      bookId,
+      entityId: bookId,
+      ledgerId: Number(getLedgerId(req)) || 1,
+      moduleGuid: resolveModuleGuid?.(req, 'loans') || '',
+      fetchImpl,
+    });
+  }
+
+  router.post('/api/v1/tranches/:id/hedges', requireAuth, async (req, res) => {
     try {
-      res.status(201).json({ hedge: linkTrancheToHedge(getLoanContext(req).loanDb, req.params.id, req.body ?? {}) });
+      const b = req.body ?? {};
+      if (!Number.isSafeInteger(Number(b.investmentsInstrumentId)) || Number(b.investmentsInstrumentId) <= 0) {
+        return res.status(400).json({ error: 'investmentsInstrumentId is required.', code: 'INVESTMENTS_INSTRUMENT_ID_REQUIRED' });
+      }
+      const idem = String(req.headers['idempotency-key'] || b.operationKey || '').trim();
+      if (idem.length < 6) return res.status(400).json({ error: 'A stable Idempotency-Key or operationKey is required.', code: 'IDEMPOTENCY_KEY_REQUIRED' });
+      const bookId = loanHedgeBookId(req);
+      const instrument = await readHedgeInstrument(req, b.investmentsInstrumentId, bookId);
+      const hedge = linkTrancheToHedge(getLoanContext(req).loanDb, req.params.id, {
+        ...b,
+        operationKey: idem,
+        hedgeInstrumentRef: b.hedgeInstrumentRef || instrument.ticker,
+        instrumentSnapshot: instrument,
+        bookId,
+        effectiveDate: b.effectiveDate || null,
+        actor: req.user?.username || null,
+        correlationId: req.headers['x-correlation-id'] || req.requestId || null,
+      });
+      res.status(201).json({ hedge });
+    } catch (err) {
+      if (err instanceof LoanInvestmentsApiError) return res.status(err.status).json({ error: err.message, code: err.code });
+      handleCorpErr(res, err);
+    }
+  });
+
+  router.post('/api/v1/tranches/:id/hedges/:hedgeId/refresh', requireAuth, async (req, res) => {
+    try {
+      const db = getLoanContext(req).loanDb;
+      const links = listHedgeLinks(db, req.params.id);
+      const link = links.find((item) => item.id === Number(req.params.hedgeId));
+      if (!link) return res.status(404).json({ error: 'Loan hedge link not found.', code: 'HEDGE_LINK_NOT_FOUND' });
+      const bookId = loanHedgeBookId(req);
+      const instrument = await readHedgeInstrument(req, link.investmentsInstrumentId, bookId);
+      const hedge = refreshHedgeInstrumentLink(db, link.id, instrument, { asOfDate: req.body?.effectiveDate || null });
+      res.json({ hedge });
+    } catch (err) {
+      if (err instanceof LoanInvestmentsApiError) return res.status(err.status).json({ error: err.message, code: err.code });
+      handleCorpErr(res, err);
+    }
+  });
+
+  router.post('/api/v1/tranches/:id/hedges/:hedgeId/unlink', requireAuth, (req, res) => {
+    try {
+      const db = getLoanContext(req).loanDb;
+      const links = listHedgeLinks(db, req.params.id);
+      if (!links.some((item) => item.id === Number(req.params.hedgeId))) {
+        return res.status(404).json({ error: 'Loan hedge link not found.', code: 'HEDGE_LINK_NOT_FOUND' });
+      }
+      res.json({ hedge: unlinkHedgeLink(db, req.params.hedgeId, { actor: req.user?.username || null }) });
     } catch (err) { handleCorpErr(res, err); }
+  });
+
+  router.get('/api/v1/reconciliations/hedge-instruments', requireAuth, async (req, res) => {
+    try {
+      const db = getLoanContext(req).loanDb;
+      const bookId = loanHedgeBookId(req);
+      const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
+      const activeLinks = listHedgeLinks(db).filter((item) => item.linkStatus === 'ACTIVE' && item.investmentsInstrumentId);
+      const currentInstruments = new Map();
+      for (const link of activeLinks) {
+        try {
+          currentInstruments.set(link.investmentsInstrumentId, await readHedgeInstrument(req, link.investmentsInstrumentId, bookId));
+        } catch {
+          currentInstruments.set(link.investmentsInstrumentId, null);
+        }
+      }
+      res.json(reconcileHedgeInstrumentLinks(db, { asOfDate, currentInstruments }));
+    } catch (err) {
+      if (err instanceof LoanInvestmentsApiError) return res.status(err.status).json({ error: err.message, code: err.code });
+      handleCorpErr(res, err);
+    }
   });
 
   router.get('/api/v1/analytics/rate-exposure', requireAuth, (req, res) => {
     try {
-      res.json(getFixedVsFloatingExposure(getLoanContext(req).loanDb));
+      res.json(getFixedVsFloatingExposure(getLoanContext(req).loanDb, { asOfDate: req.query.asOf || undefined }));
     } catch (err) { handleCorpErr(res, err); }
   });
 

@@ -31,7 +31,51 @@ export class InvestmentsError extends Error {
   }
 }
 
+export const ALLOWED_INSTRUMENT_TYPES = Object.freeze([
+  'EQUITY', 'ETF', 'MANAGED_FUND', 'CASH_TRUST',
+  'INTEREST_RATE_SWAP', 'CROSS_CURRENCY_SWAP', 'INTEREST_RATE_CAP', 'INTEREST_RATE_FLOOR', 'OTHER_HEDGE',
+]);
+const ALLOWED_LIFECYCLE_STATUSES = Object.freeze(['ACTIVE', 'MATURED', 'CANCELLED', 'RETIRED']);
+const ALLOWED_ASSET_CLASSES = Object.freeze(['EQUITY', 'ETF', 'MANAGED_FUND', 'CASH_TRUST']);
+
+function mapSecurity(row) {
+  if (!row) return null;
+  return {
+    ...row,
+    id: Number(row.id),
+    version: Number(row.version || 1),
+    instrumentType: row.instrumentType || 'EQUITY',
+    lifecycleStatus: row.lifecycleStatus || 'ACTIVE',
+    effectiveFrom: row.effectiveFrom || null,
+    effectiveTo: row.effectiveTo || null,
+  };
+}
+
 export function createInvestmentsService(db) {
+  function validateSecurityFields({ instrumentType, lifecycleStatus, effectiveFrom, effectiveTo, assetClass }) {
+    const cleanType = String(instrumentType || 'EQUITY').trim().toUpperCase();
+    if (!ALLOWED_INSTRUMENT_TYPES.includes(cleanType)) {
+      throw new InvestmentsError(`Unsupported instrumentType "${instrumentType}".`, 422, 'INVESTMENT_INSTRUMENT_TYPE_INVALID');
+    }
+    const cleanStatus = String(lifecycleStatus || 'ACTIVE').trim().toUpperCase();
+    if (!ALLOWED_LIFECYCLE_STATUSES.includes(cleanStatus)) {
+      throw new InvestmentsError(`Unsupported lifecycleStatus "${lifecycleStatus}".`, 422, 'INVESTMENT_LIFECYCLE_STATUS_INVALID');
+    }
+    const cleanAssetClass = String(assetClass || 'EQUITY').trim().toUpperCase();
+    if (!ALLOWED_ASSET_CLASSES.includes(cleanAssetClass)) {
+      throw new InvestmentsError(`Unsupported assetClass "${assetClass}".`, 422, 'INVESTMENT_ASSET_CLASS_INVALID');
+    }
+    const from = effectiveFrom ? String(effectiveFrom).slice(0, 10) : null;
+    const to = effectiveTo ? String(effectiveTo).slice(0, 10) : null;
+    for (const [label, value] of [['effectiveFrom', from], ['effectiveTo', to]]) {
+      if (value && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`)))) {
+        throw new InvestmentsError(`${label} must be a valid YYYY-MM-DD date.`, 400, 'INVESTMENT_EFFECTIVE_DATE_INVALID');
+      }
+    }
+    if (from && to && from > to) throw new InvestmentsError('effectiveFrom must not be after effectiveTo.', 422, 'INVESTMENT_EFFECTIVE_DATE_RANGE_INVALID');
+    return { cleanType, cleanStatus, cleanAssetClass, from, to };
+  }
+
   function createSecurity({
     bookId = 'default',
     ticker,
@@ -39,29 +83,80 @@ export function createInvestmentsService(db) {
     assetClass = 'EQUITY',
     exchangeCode = 'ASX',
     currency = 'AUD',
+    instrumentType = 'EQUITY',
+    lifecycleStatus = 'ACTIVE',
+    effectiveFrom = null,
+    effectiveTo = null,
   } = {}) {
     const cleanTicker = String(ticker || '').trim().toUpperCase();
     if (!cleanTicker) throw new InvestmentsError('Security ticker is required.', 400, 'TICKER_REQUIRED');
+    const checked = validateSecurityFields({ instrumentType, lifecycleStatus, effectiveFrom, effectiveTo, assetClass });
+    const now = utcNowIso();
     const info = db
       .prepare(`
-        INSERT INTO investment_securities (book_id, ticker, name, asset_class, exchange_code, currency)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO investment_securities (
+          book_id, ticker, name, asset_class, exchange_code, currency,
+          instrument_type, lifecycle_status, effective_from, effective_to, version, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
       `)
       .run(
         String(bookId),
         cleanTicker,
         String(name || cleanTicker).trim(),
-        String(assetClass || 'EQUITY').toUpperCase(),
+        checked.cleanAssetClass,
         String(exchangeCode || 'ASX').toUpperCase(),
-        String(currency || 'AUD').toUpperCase()
+        String(currency || 'AUD').toUpperCase(),
+        checked.cleanType,
+        checked.cleanStatus,
+        checked.from,
+        checked.to,
+        now
       );
-    return db
-      .prepare(`
-        SELECT id, book_id AS bookId, ticker, name, asset_class AS assetClass,
-               exchange_code AS exchangeCode, currency
-        FROM investment_securities WHERE id = ?
-      `)
-      .get(Number(info.lastInsertRowid));
+    return getSecurity(Number(info.lastInsertRowid));
+  }
+
+  function getSecurity(securityId) {
+    const row = db.prepare(`
+      SELECT id, book_id AS bookId, ticker, name, asset_class AS assetClass,
+             exchange_code AS exchangeCode, currency, instrument_type AS instrumentType,
+             lifecycle_status AS lifecycleStatus, effective_from AS effectiveFrom,
+             effective_to AS effectiveTo, version, created_at AS createdAt, updated_at AS updatedAt
+      FROM investment_securities WHERE id = ?
+    `).get(Number(securityId));
+    if (!row) throw new InvestmentsError(`Security #${securityId} not found.`, 404, 'SECURITY_NOT_FOUND');
+    return mapSecurity(row);
+  }
+
+  function updateSecurityLifecycle(securityId, changes = {}) {
+    const existing = db.prepare('SELECT * FROM investment_securities WHERE id = ?').get(Number(securityId));
+    if (!existing) throw new InvestmentsError(`Security #${securityId} not found.`, 404, 'SECURITY_NOT_FOUND');
+    const checked = validateSecurityFields({
+      instrumentType: changes.instrumentType !== undefined ? changes.instrumentType : existing.instrument_type,
+      lifecycleStatus: changes.lifecycleStatus !== undefined ? changes.lifecycleStatus : existing.lifecycle_status,
+      effectiveFrom: changes.effectiveFrom !== undefined ? changes.effectiveFrom : existing.effective_from,
+      effectiveTo: changes.effectiveTo !== undefined ? changes.effectiveTo : existing.effective_to,
+      assetClass: changes.assetClass !== undefined ? changes.assetClass : existing.asset_class,
+    });
+    const nextVersion = Number(existing.version || 1) + 1;
+    const now = utcNowIso();
+    db.prepare(`
+      UPDATE investment_securities
+      SET name = ?, asset_class = ?, currency = ?, instrument_type = ?, lifecycle_status = ?,
+          effective_from = ?, effective_to = ?, version = ?, updated_at = ?
+      WHERE id = ?
+    `).run(
+      String(changes.name !== undefined ? changes.name : existing.name).trim(),
+      checked.cleanAssetClass,
+      String(changes.currency !== undefined ? changes.currency : existing.currency).trim().toUpperCase(),
+      checked.cleanType,
+      checked.cleanStatus,
+      checked.from,
+      checked.to,
+      nextVersion,
+      now,
+      Number(securityId)
+    );
+    return getSecurity(Number(securityId));
   }
 
   function recordBuyTrade({
@@ -518,6 +613,8 @@ export function createInvestmentsService(db) {
 
   return {
     createSecurity,
+    getSecurity,
+    updateSecurityLifecycle,
     recordBuyTrade,
     recordSellTrade,
     getControlBalances,
