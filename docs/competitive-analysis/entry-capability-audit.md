@@ -1,7 +1,7 @@
 # Entry Source-Backed Capability Audit
 
 **Audit date:** 2 January 2027  
-**Entry baseline:** `main` at [`2300ccb185e02f857a942f8afad82e026290a407`](https://github.com/chrissherlock/entry/commit/2300ccb185e02f857a942f8afad82e026290a407) — `docs(specs): add IFRS and AASB conformance specification (#1337)`; source implementation files and module registry were checked against this main baseline.  
+**Entry baseline:** `main` at [`a6e8f4e40ce25bf3d95947e21772089ae403e3e3`](https://github.com/chrissherlock/entry/commit/a6e8f4e40ce25bf3d95947e21772089ae403e3e3) — `docs(specs): add IFRS and AASB conformance specification (#1337)`; source implementation files and module registry were checked against this main baseline.  
 **Audit type:** Repository evidence review; not a production certification  
 **Competitor assessments supported:** [SAP Business Suite](sap.md), [Oracle NetSuite](oracle-netsuite.md)
 
@@ -430,7 +430,7 @@ No new implementation issue is created by this audit. It identifies where the cu
 
 | Date | Change |
 |---|---|
-| 2027-01-02 | Initial source-backed audit against main commit `2300ccb185e02f857a942f8afad82e026290a407`; mapped registry status, domain source paths, posting contracts, representative test inventory, IFRS/AASB conformance baseline and existing issue ownership. No test suites were executed in this audit. |
+| 2027-01-02 | Initial source-backed audit against main commit `a6e8f4e40ce25bf3d95947e21772089ae403e3e3`; mapped registry status, domain source paths, posting contracts, representative test inventory, IFRS/AASB conformance baseline and existing issue ownership. No test suites were executed in this audit. |
 
 
 ## 11. IFRS and AASB statutory conformance — critical competitive qualification
@@ -531,7 +531,7 @@ A further full-standard check found that #1391 does not currently expose a disti
 ## 13. Current-main refresh — route authority and standards baseline
 
 **Refresh date:** 2 January 2027  
-**Source baseline:** `2300ccb185e02f857a942f8afad82e026290a407` (current `main` at time of refresh).
+**Source baseline:** `a6e8f4e40ce25bf3d95947e21772089ae403e3e3` (current `main` at time of refresh).
 
 ### 13.1 Registry and domain inventory
 
@@ -578,3 +578,34 @@ This refresh inspected current-main source, route-policy architecture, the confo
 The course/topic-to-issue mapping is now published in [CPA Curriculum Capability Crosswalk](cpa-capability-crosswalk.md). It uses the supplied CPA map, records candidate module AC owners and defect-level issues #1391–#1404, and distinguishes ERP product gaps from academic/CPA education requirements.
 
 This is a preliminary crosswalk: the source CPA map is pinned to `fb9cbeed`, whereas this audit is pinned to current main `2300ccb`. Exact AC coverage has not yet been verified row by row. [#1330](https://github.com/chrissherlock/entry/issues/1330) remains open at 0/5 gates; no issue in the coordination workstream is marked complete by publishing the preliminary crosswalk.
+
+
+## 15. Business Action Lineage and end-to-end report implementation — current-main refresh
+
+**Current main:** `a6e8f4e40ce25bf3d95947e21772089ae403e3e3` (2 January 2027).  
+**Implementation PR:** [#1406 — Deliver business action lineage and end-to-end reports](https://github.com/chrissherlock/entry/pull/1406), merged at the current baseline.  
+**Owning issue:** [#1127](https://github.com/chrissherlock/entry/issues/1127).
+
+The current main branch materially advances the cross-module audit and provenance architecture:
+
+- A durable `ba_<uuid>` Business Action ID is created for root user-initiated business commands, distinct from request, trace, event, outbox, inbox and journal identifiers.
+- The ERP tenant database stores root action metadata and append-only `business_action_evidence` pointers. Module databases, Books journals and external systems remain authoritative for their records.
+- Module audit/request middleware publishes evidence pointers; the shared Books outbox adapter propagates `X-Business-Action-Id`.
+- A read-only report engine resolves linked audit records, builds a causally ordered report, and records report-generation audit.
+- Report access requires `audit.action_report.view` (or mapped legacy `audit.view`) and each evidence item is filtered independently by module read capability and `access_tier`. Restricted evidence is disclosed as incomplete rather than leaked.
+- The audit-trail UI now exposes **View action report**.
+
+The canonical specification is [Business Action Lineage and Reporting](../specs/business-action-lineage-and-reporting.md); the accepted architecture decision is [ADR-0041](../adr/0041-business-action-lineage-registry-and-report.md). The implementation is a meaningful improvement to Entry's auditability, explainability and initiating-principal lineage. It should replace the older blanket statement that initiating-human provenance is not durably linked to cross-module reporting.
+
+**Important acceptance qualification:** #1127 is still open at **4/5 verified gates (80%)**. AC-01 through AC-04 are verified; AC-05.1 is now correctly marked NOT VERIFIED. The #1406 test `test/integration/core/business-action-lineage-report.test.js` manually creates in-memory registry/evidence rows with `registerBusinessActionEvidence()`. It validates report assembly, access filtering and outcome aggregation, but does not initiate a mounted module HTTP action, dispatch the real persisted module outbox, invoke the Books receiver, or reconcile actual module and Books database records. That real mounted end-to-end proof remains required.
+
+Additional known limitations in the normative specification:
+- Background workers without an active business-action context create independent system actions unless the causal ID is explicitly supplied.
+- External confirmation evidence appears only when an adapter publishes it.
+- Legacy audit rows without linked business-action evidence return `404 NO_BUSINESS_ACTION_LINKED`; lineage is not fabricated.
+
+**Verification evidence:** #1406 records 27 audit/outbox/Books/lineage tests, `npm run lint`, `npm run lint:ai-directives` and exact-head CI run [53280598779](https://github.com/chrissherlock/entry/actions/runs/53280598779) passing 22/22. This verifies the implemented report and registry layers; it does not replace the open mounted end-to-end gate.
+
+### Competitive interpretation
+
+Entry now has a durable business-action identity and read-only report architecture, not merely separate module audit stores and trace IDs. This strengthens the platform comparison with SAP and NetSuite for traceability and access-aware audit evidence. Do not claim universal end-to-end lineage for every real workflow until #1127 AC-05 is verified against mounted module/Books operations.
