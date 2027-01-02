@@ -49,6 +49,14 @@ import {
   resolveTrustedErpBooksBaseUrl,
   UntrustedServiceUrlError,
 } from '../../packages/shared-config/index.js';
+import {
+  fetchTreasuryDailyBalances,
+  LoanTreasuryFeedError,
+} from './treasury-api-client.js';
+import {
+  fetchLoanBooksData,
+  LoanBooksApiError,
+} from './books-api-client.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
@@ -58,21 +66,33 @@ export function createLoanApp({
   dataDir,
   resolveSystemSlug,
   resolveSourceEntryDb,
-  resolveEntryLedger,
   resolveAudit,
   requireAuth,
   requirePermission,
   requireSubrole,
   requireAppAccess,
   getLedgerId,
+  resolveModuleGuid = null,
+  fetchImpl = globalThis.fetch,
   inMemory = false,
-  treasuryApp = null,
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
   const checkAppAccess = requireAppAccess
     ? requireAppAccess('loans', 'Entry.Loan')
     : (_req, _res, next) => next();
+
+  function resolveLoanEntityId(req) {
+    return String(
+      req?.identityContext?.tenantErpGuid ||
+        req?.user?.activeEntityId ||
+        req?.headers?.['x-entity-id'] ||
+        req?.system?.erpGuid ||
+        req?._forcedSlug ||
+        resolveSystemSlug?.(req) ||
+        'default'
+    ).trim() || 'default';
+  }
 
   function getLoanContext(req) {
     const slug = String(req?._forcedSlug || resolveSystemSlug?.(req) || 'default').trim().toLowerCase();
@@ -88,16 +108,31 @@ export function createLoanApp({
       dbCache.set(slug, entry);
     }
 
-    const entryLedger = resolveEntryLedger?.(req);
+    const booksData = req.loanBooks || null;
+    const ledgerByBook = new Map(
+      (booksData?.ledgers || []).map((row) => [Number(row.id), row])
+    );
     const readOnlyLedgerAdapter = {
       resolveLedger(ledgerId) {
-        return entryLedger ? entryLedger.resolveLedger(ledgerId) : { id: Number(ledgerId) || 1, name: 'Default' };
+        if (booksData) {
+          const resolved = ledgerByBook.get(Number(ledgerId));
+          if (!resolved) {
+            const err = new Error(`Ledger #${ledgerId} was not found through the Books API.`);
+            err.status = 404;
+            throw err;
+          }
+          return resolved;
+        }
+        return { id: Number(ledgerId) || 1, name: 'Default' };
       },
-      listAccounts(ledgerId) {
-        return entryLedger ? entryLedger.listAccounts(ledgerId) : [];
+      listAccounts() {
+        return booksData?.accounts || [];
       },
     };
-    const service = createLoanAudit(entry.loanDb, readOnlyLedgerAdapter, { entryDb: sourceEntryDb });
+    const service = createLoanAudit(entry.loanDb, readOnlyLedgerAdapter, {
+      accounts: booksData ? booksData.accounts : null,
+      journalEntries: booksData ? booksData.journalEntries : null,
+    });
     return { ...entry, service, ledger: readOnlyLedgerAdapter };
   }
 
@@ -113,6 +148,23 @@ export function createLoanApp({
     resolveAudit,
     getLedgerId,
   }));
+
+  router.use('/api/v1', async (req, res, next) => {
+    const path = String(req.path || '');
+    if (!/^(?:\/api\/v1)?\/facilities(?:\/|$)/.test(path)) return next();
+    try {
+      const ledgerId = Number(getLedgerId(req));
+      req.loanBooks = await fetchLoanBooksData({ req, ledgerId, fetchImpl });
+      return next();
+    } catch (err) {
+      if (err instanceof LoanBooksApiError) {
+        return res.status(err.status).json({ error: err.message, code: err.code });
+      }
+      return res.status(Number.isInteger(err?.status) ? err.status : 500).json({
+        error: err?.message || 'Loan Books API hydration failed.',
+      });
+    }
+  });
 
   mountStandardModuleEndpoints(router, {
     appKey: 'loans',
@@ -151,7 +203,10 @@ export function createLoanApp({
   router.post('/api/v1/facilities', requireAuth, requirePermission('loan_audit.manage'), (req, res) => {
     const ctx = getLoanContext(req);
     const active = ctx.ledger.resolveLedger(getLedgerId(req));
-    const facility = ctx.service.createFacility(active.id, req.body ?? {});
+    const facility = ctx.service.createFacility(active.id, {
+      ...(req.body ?? {}),
+      entityId: resolveLoanEntityId(req),
+    });
     const audit = resolveAudit?.(req);
     audit?.record?.({
       actor: req.user,
@@ -197,24 +252,76 @@ export function createLoanApp({
     res.status(201).json(result);
   });
 
-  // Layer 2: Micro-Cent Bank Interest Statement Audit (consuming Entry.Treasury daily cleared offset balances)
-  router.post('/api/v1/audits/interest-cycle', requireAuth, (req, res) => {
-    const ctx = getLoanContext(req);
-    const b = req.body ?? {};
-    let treasuryDailyBalances = Array.isArray(b.treasuryDailyBalances) ? b.treasuryDailyBalances : [];
-    if (b.treasuryAccountId && treasuryApp && typeof treasuryApp.getTreasuryContextForSlug === 'function') {
-      const slug = String(req?._forcedSlug || resolveSystemSlug?.(req) || 'default').trim().toLowerCase();
-      const tCtx = treasuryApp.getTreasuryContextForSlug(slug);
-      const feed = tCtx.service.getDailyClearedBalanceFeed(b.treasuryAccountId, {
-        fromDate: b.periodStart,
-        toDate: b.periodEnd,
+  // Layer 2: Micro-Cent Bank Interest Statement Audit (consuming Entry.Treasury daily cleared offset balances over HTTP)
+  router.post(
+    '/api/v1/audits/interest-cycle',
+    requireAuth,
+    requirePermission('loan_audit.manage'),
+    async (req, res) => {
+    try {
+      const ctx = getLoanContext(req);
+      const b = req.body ?? {};
+      if (Object.prototype.hasOwnProperty.call(b, 'treasuryDailyBalances')) {
+        return res.status(400).json({
+          error: 'Caller-supplied treasuryDailyBalances are forbidden. Loan reads cleared balances only through the published Entry.Treasury API.',
+          code: 'TREASURY_BODY_BALANCES_FORBIDDEN',
+        });
+      }
+      const activeLedgerId = Number(getLedgerId(req));
+      const activeLedger = ctx.ledger.resolveLedger(activeLedgerId);
+      const facilityId = Number(b.facilityId);
+      if (!Number.isSafeInteger(facilityId) || facilityId <= 0) {
+        return res.status(400).json({ error: 'A valid loan facilityId is required.', code: 'LOAN_FACILITY_REQUIRED' });
+      }
+      const facility = ctx.service.getFacility(activeLedger.id, facilityId);
+      const periodStart = String(b.periodStart || '').slice(0, 10);
+      const periodEnd = String(b.periodEnd || '').slice(0, 10);
+      const activeLinks = (facility.offsetLinks || []).filter((link) => {
+        const fromOk = !link.activeFrom || link.activeFrom <= periodStart;
+        const toOk = !link.activeTo || link.activeTo >= periodEnd;
+        return fromOk && toOk;
       });
-      treasuryDailyBalances = feed.daily;
-    }
-    const audit = auditLoanInterestCycle({
-      ...b,
-      treasuryDailyBalances,
-    });
+      const link = activeLinks.find((item) => item.isPrimary) || activeLinks[0] || null;
+      if (!link) {
+        return res.status(422).json({
+          error: 'The Loan facility has no active offset account link for the requested period.',
+          code: 'LOAN_OFFSET_LINK_REQUIRED',
+        });
+      }
+      const treasuryAccountId = Number(b.treasuryAccountId);
+      if (!Number.isSafeInteger(treasuryAccountId) || treasuryAccountId <= 0) {
+        return res.status(400).json({
+          error: 'A valid treasuryAccountId is required to query Entry.Treasury.',
+          code: 'TREASURY_ACCOUNT_REQUIRED',
+        });
+      }
+      const entityId = resolveLoanEntityId(req);
+      const moduleGuid = resolveModuleGuid?.(req, 'loans') || '';
+      const feed = await fetchTreasuryDailyBalances({
+        req,
+        accountId: treasuryAccountId,
+        fromDate: periodStart,
+        toDate: periodEnd,
+        glAccountId: link.offsetAccountId,
+        ledgerId: activeLedger.id,
+        entityId,
+        facilityId,
+        moduleGuid,
+        fetchImpl,
+      });
+      const ledgerCurrency = String(activeLedger.currency || '').trim().toUpperCase();
+      const feedCurrency = String(feed.currency || '').trim().toUpperCase();
+      if (ledgerCurrency && feedCurrency && ledgerCurrency !== feedCurrency) {
+        return res.status(409).json({
+          error: 'Entry.Treasury account currency does not match the Loan ledger currency.',
+          code: 'TREASURY_FEED_CURRENCY_MISMATCH',
+        });
+      }
+      const treasuryDailyBalances = feed.daily;
+      const audit = auditLoanInterestCycle({
+        ...b,
+        treasuryDailyBalances,
+      });
     ctx.loanDb
       .prepare(`
         INSERT INTO loan_statement_audits (
@@ -232,7 +339,16 @@ export function createLoanApp({
         audit.auditStatus,
         b.treasuryAccountId ? Number(b.treasuryAccountId) : null
       );
-    res.status(201).json({ audit });
+    res.status(201).json({ audit, treasuryFeed: { accountId: feed.accountId, glAccountId: feed.glAccountId ?? null, fromDate: feed.fromDate, toDate: feed.toDate } });
+    } catch (err) {
+      if (err instanceof LoanTreasuryFeedError) {
+        return res.status(err.status).json({ error: err.message, code: err.code });
+      }
+      if (Number.isInteger(err?.status) && err?.message) {
+        return res.status(err.status).json({ error: err.message });
+      }
+      return res.status(500).json({ error: err?.message || 'Internal loan interest audit error' });
+    }
   });
 
   router.post('/api/v1/audits/transfer-impact', requireAuth, (req, res) => {
@@ -443,10 +559,22 @@ export function createLoanApp({
   });
 
   router.get('/api/v1/reconciliation/control-balances', requireAuth, (req, res) => {
-    const ctx = getLoanContext(req);
-    const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
-    const moduleGuid = req.query.moduleGuid || req.headers['x-module-guid'] || null;
-    res.json(getLoanControlBalances(ctx.loanDb, { asOfDate, moduleGuid }));
+    try {
+      const ctx = getLoanContext(req);
+      const ledgerId = Number(getLedgerId(req));
+      if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+        return res.status(403).json({ error: 'An authorized ledger context is required.', code: 'LEDGER_CONTEXT_REQUIRED' });
+      }
+      const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
+      const moduleGuid = req.query.moduleGuid || req.headers['x-module-guid'] || null;
+      const entityId = resolveLoanEntityId(req);
+      res.json(getLoanControlBalances(ctx.loanDb, { asOfDate, moduleGuid, ledgerId, entityId }));
+    } catch (err) {
+      if (err instanceof LoanOutboxSecurityError) {
+        return res.status(err.status).json({ error: err.message, code: err.code });
+      }
+      return res.status(Number.isInteger(err?.status) ? err.status : 500).json({ error: err?.message || 'Loan control balance query failed.' });
+    }
   });
 
   // --- Entry.Loan Tier 2 & Phase 6 Treasury Remediation Endpoints (§4 & §6) ---
@@ -584,9 +712,9 @@ export function createLoanApp({
     } catch (err) { handleCorpErr(res, err); }
   });
 
-  router.getControlBalancesForSlug = (slug, { asOfDate, moduleGuid = null } = {}) => {
+  router.getControlBalancesForSlug = (slug, { asOfDate, moduleGuid = null, ledgerId = 1, entityId = 'default' } = {}) => {
     const ctx = getLoanContext({ _forcedSlug: slug });
-    return getLoanControlBalances(ctx.loanDb, { asOfDate, moduleGuid });
+    return getLoanControlBalances(ctx.loanDb, { asOfDate, moduleGuid, ledgerId, entityId });
   };
 
   router.closeAll = () => {

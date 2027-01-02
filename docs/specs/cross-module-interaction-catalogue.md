@@ -1529,7 +1529,9 @@ This is an authorised exceptional platform migration path, with Catalog Admin au
 **Status:** IMPLEMENTED PRIVILEGED WORKFLOW; stage/signature/backup/transaction/audit behaviour has existing integration coverage, but this source review did not execute tests. Stable Catalog-principal provenance and a guaranteed unique Catalog↔Books audit join remain unverified.
 
 
-### 11.24.18 Loans→Treasury daily cleared-balance query — confirmed API-boundary violation
+### 11.24.18 Loans→Treasury daily cleared-balance query — API boundary restored
+
+**Resolution:** [#1033 AC-08.2](https://github.com/chrissherlock/entry/issues/1033) removes the in-process Treasury service dependency. Loan now calls Treasury's published daily-balances API with a signed v2 security envelope. The request uses `loans:offset_balance:read` and includes ledger, entity and facility context. The Loan route requires `loan_audit.manage`, validates the facility offset link, rejects body-supplied balances and fails closed. Treasury validates the envelope and account ownership. The prior findings remain below as historical evidence.
 
 **Required architecture:** This is a legitimate business dependency — Loans needs Treasury-owned cleared offset-account balances — but the communication MUST cross Treasury's published API endpoint. It is not a legitimate in-process service dependency. The fact that both routers are composed into one Node.js process does not relax the module boundary.
 
@@ -1550,7 +1552,7 @@ This is an authorised exceptional platform migration path, with Catalog Admin au
 - [#1104](https://github.com/chrissherlock/entry/issues/1104) AC-08 owns the cross-cutting rule: all module-to-module queries, commands and event ingestion cross the receiver's published API endpoint. Direct in-process service/router injection or invocation, private business implementation imports and routine cross-module database access are prohibited, including in same-process deployments.
 - [#1102](https://github.com/chrissherlock/entry/issues/1102), [#1103](https://github.com/chrissherlock/entry/issues/1103) and [#1128](https://github.com/chrissherlock/entry/issues/1128) own initiating-principal continuity, cross-store audit linkage and module audit attribution respectively.
 
-**Classification:** CONFIRMED IMPLEMENTATION VIOLATION. The business dependency is valid; its current transport is not. Remove the in-process call rather than merely adding scope checks around it. No code changed and no tests executed in this review.
+**Classification:** RESOLVED by [#1033 AC-08.2](https://github.com/chrissherlock/entry/issues/1033). The historical source findings above describe the prior transport violation. Current code uses only the published HTTP endpoint.
 
 ### 11.24.19 Neutral error contract and non-Books LedgerError consumers
 
@@ -1633,7 +1635,7 @@ The same options also include `resolveAudit`, which resolves shared audit infras
 
 | Satellite / compatibility path | Direct in-process Books dependency | Business use | Existing owner |
 |---|---|---|---|
-| Loans | `resolveEntryLedger` and `resolveSourceEntryDb` | Calls Books `resolveLedger()`; queries Books `accounts`, `journal_entries` and `journal_lines` for account metadata/validation and ledger-entry history | [#1033 AC-08.3](https://github.com/chrissherlock/entry/issues/1033) |
+| Loans | `resolveSourceEntryDb` only for the one-time legacy migration | Runtime reads use published Books APIs for ledger metadata, accounts and journal entries. No runtime Books ledger facade or database handle remains. | Resolved by [#1033 AC-08.3](https://github.com/chrissherlock/entry/issues/1033) |
 | Stock | Books ledger facade and Books DB handle | Calls `ledger.createJournalEntry()` for purchase/sale/count workflows; reads Books account metadata and validates accounts through `entryDb` | [#1110](https://github.com/chrissherlock/entry/issues/1110) |
 | Payroll | Books ledger facade, Books DB handle and `accountingCommands` | Resolves Books ledgers; reads account metadata and journal totals; invokes `accountingCommands.executeCommand()` directly; retains a direct `ledger.createJournalEntry()` fallback | [#1035 AC-07.1](https://github.com/chrissherlock/entry/issues/1035) |
 | Receivables | `resolveEntryLedger` and `resolveEntryTax` | Calls Books `resolveLedger()` for functional currency and Books tax model `getTaxCodeVersion()` for effective-dated tax-code metadata | [#1031 AC-08.1](https://github.com/chrissherlock/entry/issues/1031) |

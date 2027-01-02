@@ -15,7 +15,6 @@ test('Loan Audit Service: end-to-end SQLite facility, schedule persistence, what
     booksDb.close();
   });
   const ledger = createLedger(booksDb);
-  const loanAudit = createLoanAudit(loanDb, ledger, { entryDb: booksDb });
 
   const homeLoan = ledger.createAccount({ code: '2200', name: 'Home Loan', type: 'liability' }, 1);
   const offsetAcc = ledger.createAccount({ code: '1150', name: 'Offset Account', type: 'asset' }, 1);
@@ -51,6 +50,10 @@ test('Loan Audit Service: end-to-end SQLite facility, schedule persistence, what
   );
 
   const journalCountBefore = booksDb.prepare('SELECT COUNT(*) AS cnt FROM journal_entries').get().cnt;
+  const loanAudit = createLoanAudit(loanDb, ledger, {
+    accounts: ledger.listAccounts(1),
+    journalEntries: ledger.listJournalEntries(1),
+  });
 
   const facility = loanAudit.createFacility(1, {
     name: 'Home Loan Variable',

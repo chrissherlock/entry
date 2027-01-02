@@ -22,6 +22,7 @@ function applyLoanAppSchema(db) {
     CREATE TABLE IF NOT EXISTS loan_facilities (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       ledger_id INTEGER NOT NULL,
+      entity_id TEXT NOT NULL DEFAULT 'default',
       name TEXT NOT NULL,
       loan_account_id INTEGER NOT NULL,
       interest_expense_account_id INTEGER NOT NULL,
@@ -259,6 +260,12 @@ function applyLoanAppSchema(db) {
       outbox_event_id INTEGER REFERENCES loan_events_outbox(id) ON DELETE SET NULL
     );
   `);
+
+  const facilityColumns = new Set(db.prepare('PRAGMA table_info(loan_facilities)').all().map((column) => column.name));
+  if (!facilityColumns.has('entity_id')) {
+    db.exec("ALTER TABLE loan_facilities ADD COLUMN entity_id TEXT NOT NULL DEFAULT 'default'");
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_loan_facilities_scope ON loan_facilities (ledger_id, entity_id, id)');
 
   const outboxColumns = new Set(db.prepare('PRAGMA table_info(loan_events_outbox)').all().map((column) => column.name));
   if (!outboxColumns.has('aggregate_id')) {

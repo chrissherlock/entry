@@ -20,12 +20,18 @@ import {
   VALID_ROUNDING_MODES,
 } from './loan-audit-engine.js';
 
-export function createLoanAudit(db, ledger, { entryDb = db } = {}) {
+export function createLoanAudit(
+  db,
+  ledger,
+  { accounts = [], journalEntries = [] } = {}
+) {
+  const accountById = new Map(
+    (Array.isArray(accounts) ? accounts : []).map((a) => [Number(a.id), a])
+  );
+
   function lookupAccountMeta(accountId) {
-    if (!accountId || !entryDb) return { code: '', name: '' };
-    const row = entryDb
-      .prepare('SELECT code, name FROM accounts WHERE id = ?')
-      .get(Number(accountId));
+    if (!accountId) return { code: '', name: '' };
+    const row = accountById.get(Number(accountId));
     return row ? { code: row.code || '', name: row.name || '' } : { code: '', name: '' };
   }
 
@@ -34,10 +40,8 @@ export function createLoanAudit(db, ledger, { entryDb = db } = {}) {
     if (!Number.isInteger(id) || id <= 0) {
       throw new HttpError(`${label} is required.`, 400);
     }
-    const row = entryDb
-      .prepare('SELECT id, code, name, type FROM accounts WHERE id = ? AND ledger_id = ?')
-      .get(id, Number(ledgerId));
-    if (!row) {
+    const row = accountById.get(id);
+    if (!row || (row.ledgerId !== undefined && row.ledgerId !== null && Number(row.ledgerId) !== Number(ledgerId))) {
       throw new HttpError(`${label} (#${id}) does not exist in this bookkeeping system.`, 404);
     }
     return row;
@@ -53,6 +57,7 @@ export function createLoanAudit(db, ledger, { entryDb = db } = {}) {
     return {
       id: Number(row.id),
       ledgerId: Number(row.ledgerId),
+      entityId: row.entityId || 'default',
       name: row.name,
       loanAccountId: Number(row.loanAccountId),
       loanAccountCode: loanMeta.code || '',
@@ -124,6 +129,7 @@ export function createLoanAudit(db, ledger, { entryDb = db } = {}) {
     SELECT
       f.id,
       f.ledger_id AS ledgerId,
+      f.entity_id AS entityId,
       f.name,
       f.loan_account_id AS loanAccountId,
       f.interest_expense_account_id AS interestExpenseAccountId,
@@ -311,13 +317,14 @@ export function createLoanAudit(db, ledger, { entryDb = db } = {}) {
     const info = db
       .prepare(`
         INSERT INTO loan_facilities (
-          ledger_id, name, loan_account_id, interest_expense_account_id, accrual_liability_account_id,
+          ledger_id, entity_id, name, loan_account_id, interest_expense_account_id, accrual_liability_account_id,
           interest_method, capitalization_mode, day_count_basis, offset_cap_mode,
           cutoff_mode, rounding_mode, variance_tolerance_cents, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       .run(
         resolved.id,
+        String(body.entityId || 'default').trim() || 'default',
         data.name,
         data.loanAccountId,
         data.interestExpenseAccountId,
@@ -505,27 +512,32 @@ export function createLoanAudit(db, ledger, { entryDb = db } = {}) {
   function loadLedgerEntriesForAccounts(ledgerId, accountIds, upToDate) {
     const uniqueIds = [...new Set(accountIds.map(Number).filter((id) => Number.isInteger(id) && id > 0))];
     if (uniqueIds.length === 0) return [];
-    const placeholders = uniqueIds.map(() => '?').join(', ');
-    const rows = entryDb
-      .prepare(`
-        SELECT
-          je.id AS entryId,
-          je.entry_date AS entryDate,
-          je.entry_type AS entryType,
-          je.description,
-          jl.account_id AS accountId,
-          jl.debit_cents AS debitCents,
-          jl.credit_cents AS creditCents
-        FROM journal_lines jl
-        JOIN journal_entries je ON je.id = jl.entry_id
-        WHERE je.ledger_id = ?
-          AND jl.account_id IN (${placeholders})
-          AND substr(je.entry_date, 1, 10) <= ?
-        ORDER BY substr(je.entry_date, 1, 10) ASC, je.id ASC
-      `)
-      .all(Number(ledgerId), ...uniqueIds, upToDate);
-
-    return rows;
+    if (Array.isArray(journalEntries)) {
+      const accountSet = new Set(uniqueIds);
+      const rows = [];
+      for (const entry of journalEntries) {
+        const entryDate = String(entry.entryDate || '').slice(0, 10);
+        if (!entryDate || entryDate > String(upToDate).slice(0, 10)) continue;
+        for (const line of entry.lines || []) {
+          if (!accountSet.has(Number(line.accountId))) continue;
+          rows.push({
+            entryId: Number(entry.id),
+            entryDate,
+            entryType: entry.entryType || '',
+            description: entry.description || '',
+            accountId: Number(line.accountId),
+            debitCents: Number(line.debitCents || 0),
+            creditCents: Number(line.creditCents || 0),
+          });
+        }
+      }
+      rows.sort((a, b) => {
+        if (a.entryDate !== b.entryDate) return a.entryDate < b.entryDate ? -1 : 1;
+        return a.entryId - b.entryId;
+      });
+      return rows;
+    }
+    return [];
   }
 
   function computeSchedule(ledgerId, facilityId, { startDate, endDate, persist = true, overrides = null } = {}) {

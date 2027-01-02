@@ -10,6 +10,7 @@ const MODULE_GUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-
 const CANONICAL_MODULE_TYPES = new Set([
   'assets',
   'investments',
+  'loans',
   'projects',
   'payables',
   'receivables',

@@ -174,12 +174,30 @@ export async function dispatchLoanOutbox(db, options = {}) {
 /**
  * Standardized Tier 3 Reconciliation Contract (`control-reconciliation 1.1`, ADR-0006).
  */
-export function getLoanControlBalances(db, { asOfDate = utcNowIso().slice(0, 10), moduleGuid = null } = {}) {
+export function getLoanControlBalances(
+  db,
+  {
+    asOfDate = utcNowIso().slice(0, 10),
+    moduleGuid = null,
+    ledgerId = 1,
+    entityId = null,
+  } = {}
+) {
   const cleanDate = String(asOfDate).slice(0, 10);
-  const facilities = db.prepare('SELECT id FROM loan_facilities').all();
+  const resolvedLedgerId = Number(ledgerId);
+  if (!Number.isSafeInteger(resolvedLedgerId) || resolvedLedgerId <= 0) {
+    throw new LoanOutboxSecurityError('A valid ledgerId is required for Loan control balances.', 400, 'LEDGER_ID_REQUIRED');
+  }
+  const cleanEntityId = entityId === null || entityId === undefined || String(entityId).trim() === ''
+    ? null
+    : String(entityId).trim();
+
+  const facilityRows = cleanEntityId
+    ? db.prepare('SELECT id FROM loan_facilities WHERE ledger_id = ? AND entity_id = ?').all(resolvedLedgerId, cleanEntityId)
+    : db.prepare('SELECT id FROM loan_facilities WHERE ledger_id = ?').all(resolvedLedgerId);
 
   let principalCents = 0;
-  for (const f of facilities) {
+  for (const f of facilityRows) {
     const latest = db
       .prepare(`
         SELECT closing_loan_balance AS bal
@@ -194,15 +212,53 @@ export function getLoanControlBalances(db, { asOfDate = utcNowIso().slice(0, 10)
     }
   }
 
-  const pendingRows = db
-    .prepare("SELECT payload_json AS payloadJson FROM loan_events_outbox WHERE status IN ('pending', 'failed') AND effective_date <= ?")
-    .all(cleanDate);
+  const masterFacilities = cleanEntityId
+    ? db.prepare(`
+        SELECT id FROM loan_master_facilities
+        WHERE ledger_id = ? AND entity_id = ? AND status != 'CLOSED'
+      `).all(resolvedLedgerId, cleanEntityId)
+    : db.prepare('SELECT id FROM loan_master_facilities WHERE ledger_id = ? AND status != ?').all(resolvedLedgerId, 'CLOSED');
+  for (const mf of masterFacilities) {
+    const tranches = db
+      .prepare(`
+        SELECT t.id, t.unamortized_fee_cents AS unamortizedFeeCents,
+               (
+                 SELECT s.closing_principal_cents
+                 FROM loan_tranche_schedules s
+                 WHERE s.tranche_id = t.id AND s.is_active = 1 AND s.period_date <= ?
+                 ORDER BY s.period_date DESC, s.id DESC
+                 LIMIT 1
+               ) AS closingPrincipalCents
+        FROM loan_tranches t
+        WHERE t.facility_id = ? AND t.status = 'ACTIVE'
+      `)
+      .all(cleanDate, mf.id);
+    for (const t of tranches) {
+      if (t.closingPrincipalCents !== null && t.closingPrincipalCents !== undefined) {
+        principalCents += Math.max(
+          0,
+          Number(t.closingPrincipalCents) - Number(t.unamortizedFeeCents || 0)
+        );
+      }
+    }
+  }
+
+  const pendingRows = cleanEntityId
+    ? db.prepare(`
+        SELECT payload_json AS payloadJson FROM loan_events_outbox
+        WHERE status IN ('pending', 'failed') AND effective_date <= ?
+          AND ledger_id = ? AND entity_id = ?
+      `).all(cleanDate, resolvedLedgerId, cleanEntityId)
+    : db.prepare(`
+        SELECT payload_json AS payloadJson FROM loan_events_outbox
+        WHERE status IN ('pending', 'failed') AND effective_date <= ? AND ledger_id = ?
+      `).all(cleanDate, resolvedLedgerId);
   let pendingNetCents = 0;
   for (const r of pendingRows) {
     try {
       pendingNetCents += Number(JSON.parse(r.payloadJson || '{}').amountCents || 0);
     } catch {
-      // ignore
+      // ignore malformed historical payload
     }
   }
 
@@ -210,12 +266,14 @@ export function getLoanControlBalances(db, { asOfDate = utcNowIso().slice(0, 10)
     asOfDate: cleanDate,
     moduleKey: 'entry.loan',
     moduleGuid: moduleGuid || null,
+    ledgerId: resolvedLedgerId,
+    entityId: cleanEntityId,
     balances: [
       {
         controlAccountRole: 'LOAN_PRINCIPAL',
         subledgerBalanceCents: principalCents,
         subledgerBalance: Number((principalCents / 100).toFixed(2)),
-        activeFacilityCount: facilities.length,
+        activeFacilityCount: facilityRows.length + masterFacilities.length,
         pendingOutboxCount: pendingRows.length,
         pendingOutboxNetCents: pendingNetCents,
       },

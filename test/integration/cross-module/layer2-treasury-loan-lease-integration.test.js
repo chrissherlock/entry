@@ -73,6 +73,22 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
     assert.equal(loginRes.status, 200);
     const cookie = loginRes.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
 
+    const loanLiabilityRes = await reqJson(base, 'POST', '/api/v1/accounts', {
+      cookie,
+      body: { code: '2205', name: 'Layer 2 Loan Liability', type: 'liability' },
+    });
+    assert.equal(loanLiabilityRes.status, 201);
+    const loanInterestExpenseRes = await reqJson(base, 'POST', '/api/v1/accounts', {
+      cookie,
+      body: { code: '5215', name: 'Layer 2 Loan Interest Expense', type: 'expense' },
+    });
+    assert.equal(loanInterestExpenseRes.status, 201);
+    const offsetBookAccountRes = await reqJson(base, 'POST', '/api/v1/accounts', {
+      cookie,
+      body: { code: '1105', name: 'Layer 2 Offset Account', type: 'asset' },
+    });
+    assert.equal(offsetBookAccountRes.status, 201);
+
     // 1. Entry.Treasury: create offset account, import bank evidence, and post bank fee from the statement-backed outbox event
     const acctRes = await reqJson(base, 'POST', '/treasury/api/v1/accounts', {
       cookie,
@@ -81,6 +97,7 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
         name: '100% Home Loan Offset',
         profileType: 'PERSONAL',
         accountType: 'OFFSET_MORTGAGE',
+        glAccountId: offsetBookAccountRes.data.account.id,
         openingBalanceCents: 0,
         openingDate: '2026-11-01',
       },
@@ -144,11 +161,26 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
     assert.equal(trDispatch.data.postedCount, 1);
     assert.ok(trDispatch.data.results[0].journalEntryId > 0);
 
-    // 2. Entry.Loan consumes Entry.Treasury's live daily cleared offset balance feed for interest audit!
+    // 2. Entry.Loan consumes Entry.Treasury's live daily cleared offset balance feed over HTTP for interest audit.
+    const facilityRes = await reqJson(base, 'POST', '/loans/api/v1/facilities', {
+      cookie,
+      body: {
+        name: 'Layer 2 Offset Home Loan',
+        loanAccountId: loanLiabilityRes.data.account.id,
+        interestExpenseAccountId: loanInterestExpenseRes.data.account.id,
+        dayCountBasis: '365',
+        cutoffMode: 'same_day',
+        offsetCapMode: 'cap_at_loan',
+        initialRatePct: 6.0,
+        initialRateEffectiveDate: '2026-11-01',
+        initialOffsetAccountId: offsetBookAccountRes.data.account.id,
+      },
+    });
+    assert.equal(facilityRes.status, 201);
     const auditRes = await reqJson(base, 'POST', '/loans/api/v1/audits/interest-cycle', {
       cookie,
       body: {
-        facilityId: 1,
+        facilityId: facilityRes.data.facility.id,
         treasuryAccountId: offsetAcctId,
         openingPrincipalCents: 50000000, // $500,000 loan
         periodStart: '2026-11-01',
@@ -158,7 +190,7 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
         toleranceCents: 2,
       },
     });
-    assert.equal(auditRes.status, 201);
+    assert.equal(auditRes.status, 201, JSON.stringify(auditRes.data));
     assert.equal(auditRes.data.audit.auditStatus, 'UNEXPLAINED_OVERCHARGE');
     assert.ok(auditRes.data.audit.varianceCents > 7000);
 
