@@ -527,7 +527,7 @@ const MODULE_GOVERNANCE = Object.freeze({
     capabilityCompleteness: Object.freeze({
       status: 'implemented',
       source: 'docs/specs/accounting-posting-rules-register.md',
-      scope: 'Fixed-asset register, direct and Payables capitalisation, depreciation, impairment, complete disposal accounting, Books posting contracts, control-account reconciliation and action-level route authority; production Projects CIP commissioning and Leasing ROU adapters remain with #1114 and #1113.',
+      scope: 'Fixed-asset register, direct/Payables/Projects-CIP capitalisation, depreciation, impairment, complete disposal accounting, Books posting contracts, control-account reconciliation and action-level route authority; production Leasing ROU adapter remains with #1113.',
     }),
     verification: Object.freeze({
       status: 'verified',
@@ -540,6 +540,7 @@ const MODULE_GOVERNANCE = Object.freeze({
         'test/integration/cross-module/wave3-assets-stock-lifecycle.test.js',
         'test/integration/cross-module/payables-assets-capital-purchase.test.js',
         'test/integration/cross-module/layer4-projects-investments-assets-integration.test.js',
+        'test/integration/cross-module/projects-assets-cip-commissioning.test.js',
         'test/integration/modules/assets/assets-reconciliation-book-scope.test.js',
         'test/integration/modules/assets/assets-route-authority-http.test.js',
         'test/contracts/events/payroll-projects-investments-assets-operational-ledger-event-schema-artifacts.test.js',
@@ -580,11 +581,22 @@ const MODULE_GOVERNANCE = Object.freeze({
     runtimeFactory: 'createProjectsApp',
     runtimeVariable: 'projectsApp',
     capabilityCompleteness: Object.freeze({
-      status: 'partial',
+      status: 'implemented',
       source: 'docs/specs/accounting-posting-rules-register.md',
-      scope: 'Project cost allocation and future WIP recognition/capitalisation workflows.',
+      scope: 'Project/WBS job costing, CapEx gates, source-linked cost/WIP/PoC Books posting and approved CIP commissioning to Assets; billable-WIP invoicing to Receivables remains with #1117.',
     }),
-    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+    verification: Object.freeze({
+      status: 'verified',
+      evidence: Object.freeze([
+        'docs/specs/modules/entry-projects.md',
+        'test/integration/modules/projects/projects-wbs-job-costing.test.js',
+        'test/integration/modules/projects/job-costing-time-entry.test.js',
+        'test/integration/modules/projects/projects-profitability-service.test.js',
+        'test/integration/cross-module/projects-books-ac03-production-boundary.test.js',
+        'test/integration/cross-module/projects-books-control-balance-reconciliation.test.js',
+        'test/integration/cross-module/projects-assets-cip-commissioning.test.js',
+      ]),
+    }),
   },
   'entry.investments': {
     apiVersion: 'v1',

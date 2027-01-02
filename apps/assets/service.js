@@ -925,10 +925,109 @@ export function createAssetsService(db) {
     });
   }
 
+  function capitalizeProjectCipAsset({
+    sourceSystem = 'entry.projects',
+    sourceRecordId,
+    sourceVersion = null,
+    sourceEventId = null,
+    bookId = 'default',
+    ledgerId = 1,
+    assetCode,
+    name,
+    assetClass = 'PPE',
+    acquisitionDate,
+    costCents,
+    residualValueCents = 0,
+    usefulLifeMonths = 60,
+    sourceProjectId = null,
+  } = {}) {
+    const cleanSourceSystem = String(sourceSystem || 'entry.projects').trim();
+    const cleanSourceRecordId = String(sourceRecordId || '').trim();
+    if (!cleanSourceRecordId) {
+      throw new AssetsError('A stable project_cip:<projectId> source_record_id is required.', 400, 'ROU_SOURCE_ID_REQUIRED');
+    }
+    const version = Number(sourceVersion);
+    if (!Number.isSafeInteger(version) || version <= 0) {
+      throw new AssetsError('A positive integer source version is required for project CIP capitalisation.', 400, 'ROU_SOURCE_VERSION_REQUIRED');
+    }
+    const cost = Math.round(Number(costCents || 0));
+    const residual = Math.max(0, Math.round(Number(residualValueCents || 0)));
+    if (cost <= 0) throw new AssetsError('Asset costCents must be positive.', 400, 'INVALID_COST');
+    if (residual > cost) throw new AssetsError('Residual value cannot exceed cost.', 422, 'INVALID_RESIDUAL');
+    const cleanBookId = String(bookId || 'default').trim();
+    const cleanLedgerId = Number(ledgerId);
+    if (!Number.isSafeInteger(cleanLedgerId) || cleanLedgerId <= 0) {
+      throw new AssetsError('A positive ledgerId is required for project CIP capitalisation.', 400, 'INVALID_LEDGER_ID');
+    }
+    const acqDate = String(acquisitionDate || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(acqDate)) {
+      throw new AssetsError('A YYYY-MM-DD acquisitionDate is required for project CIP capitalisation.', 400, 'INVALID_ACQUISITION_DATE');
+    }
+    const cleanCode = String(assetCode || `CIP-${cleanSourceRecordId}`).trim().toUpperCase();
+    if (!cleanCode) throw new AssetsError('assetCode is required.', 400, 'ASSET_CODE_REQUIRED');
+    const cleanName = String(name || cleanCode).trim();
+    const life = Math.max(1, Math.round(Number(usefulLifeMonths || 60)));
+
+    return withTransaction(db, () => {
+      const existing = db.prepare(
+        'SELECT * FROM fixed_assets WHERE source_system = ? AND source_record_id = ?'
+      ).get(cleanSourceSystem, cleanSourceRecordId);
+      if (existing) {
+        if (String(existing.book_id) !== cleanBookId || Number(existing.ledger_id) !== cleanLedgerId) {
+          throw new AssetsError('The existing sourced fixed asset has a different book or ledger scope.', 409, 'ASSET_SOURCE_SCOPE_MISMATCH');
+        }
+        const currentVersion = Number(existing.source_version || 0);
+        if (version < currentVersion) {
+          throw new AssetsError(`Source version ${version} is stale; current version is ${currentVersion}.`, 409, 'ASSET_SOURCE_VERSION_STALE');
+        }
+        if (version === currentVersion) {
+          return { asset: getAsset(existing.id), outboxEvent: null, idempotentReplay: true, appliedVersion: version };
+        }
+        throw new AssetsError('A sourced project fixed asset already exists at another version.', 409, 'ASSET_SOURCE_VERSION_CONFLICT');
+      }
+      const codeConflict = db.prepare('SELECT id FROM fixed_assets WHERE book_id = ? AND asset_code = ?').get(cleanBookId, cleanCode);
+      if (codeConflict) {
+        throw new AssetsError('An unrelated asset already uses this project asset code in the book.', 409, 'ASSET_CODE_CONFLICT');
+      }
+      const info = db.prepare(`
+        INSERT INTO fixed_assets (
+          book_id, asset_code, name, asset_class, acquisition_date, cost_cents,
+          residual_value_cents, useful_life_months, depreciation_method,
+          accumulated_depreciation_cents, accumulated_impairment_cents,
+          source_project_id, ledger_id, status, source_system, source_record_id,
+          source_version, source_event_id, depreciation_basis_cents
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'STRAIGHT_LINE', 0, 0, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?)
+      `).run(
+        cleanBookId,
+        cleanCode,
+        cleanName,
+        String(assetClass || 'PPE').trim().toUpperCase(),
+        acqDate,
+        cost,
+        residual,
+        life,
+        sourceProjectId ? Number(sourceProjectId) : null,
+        cleanLedgerId,
+        cleanSourceSystem,
+        cleanSourceRecordId,
+        version,
+        sourceEventId,
+        cost
+      );
+      return {
+        asset: getAsset(Number(info.lastInsertRowid)),
+        outboxEvent: null,
+        idempotentReplay: false,
+        appliedVersion: version,
+      };
+    });
+  }
+
   return {
     getAsset,
     capitalizeAsset,
     syncRouAsset,
+    capitalizeProjectCipAsset,
     runMonthlyDepreciation,
     impairAsset,
     reverseAssetEvent,

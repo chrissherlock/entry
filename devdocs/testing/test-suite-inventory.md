@@ -285,6 +285,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/modules/projects/projects-wbs-job-costing.test.js` — Wave 0.5 adds independent multi-WBS EVM/PoC, CPI/SPI/EAC, underbilling, overbilling and onerous-contract vectors.
 - `test/integration/cross-module/projects-books-ac03-production-boundary.test.js` — #1181 AC-03 mounted Projects producer/outbox to Books receiver boundary for source-linked cost v2, billable WIP accumulation/release, PoC revaluation, retirement of umbrella WIP event, idempotency/conflict, correction linkage and durable acknowledgements.
 - `test/integration/cross-module/projects-books-control-balance-reconciliation.test.js` — #1181 AC-04.3 exact Projects-to-Books PROJECT_WIP/PROJECT_CONTRACT_LIABILITY control-balance tie-out for normal, pending, rejected, corrected and reversed facts plus stale/scope/unavailable fail-closed paths.
+- `test/integration/cross-module/projects-assets-cip-commissioning.test.js` — #1114 approved CIP commissioning request/approve/reject/dispatch, sourced Assets asset idempotency, duplicate/lost-response replay, restart recovery, invalid project/WBS, stale source cost, scope mismatch and mounted Books WIP-to-fixed-asset reconciliation without double capitalization.
 - `test/integration/books/shared-dimensions.test.js`
 
 #### Wave 2 satellite-module placement review — 2026-12-21

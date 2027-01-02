@@ -2935,9 +2935,12 @@ export function createApp(dbOrCatalog, options = {}) {
   const payablesApp = createPayablesApp(producerIdentityOpts);
   const receivablesApp = createReceivablesApp(producerIdentityOpts);
   const taxApp = createTaxApp(erpAppOpts);
-  const projectsApp = createProjectsApp(producerIdentityOpts);
-  const investmentsApp = createInvestmentsApp(producerIdentityOpts);
   const assetsApp = createAssetsApp(producerIdentityOpts);
+  const projectsApp = createProjectsApp({
+    ...producerIdentityOpts,
+    resolveAssetsService: (req) => assetsApp.getServiceForRequest(req),
+  });
+  const investmentsApp = createInvestmentsApp(producerIdentityOpts);
   const leasingApp = createLeasingRouter({
     ...producerIdentityOpts,
     resolveAssetsService: (req) => assetsApp.getServiceForRequest(req),

@@ -189,7 +189,7 @@ const EVENT_PRODUCER_TRACE = Object.freeze({
   PROJECT_BILLABLE_WIP_RELEASED: { sourcePath: 'apps/projects/service.js', outboxTable: 'project_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
   PROJECT_POC_REVALUED: { sourcePath: 'apps/projects/service.js', outboxTable: 'project_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
   PROJECT_WIP_RECOGNIZED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1181' },
-  PROJECT_ASSET_CAPITALIZED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1114' },
+  PROJECT_ASSET_CAPITALIZED: { sourcePath: 'apps/projects/service.js', outboxTable: 'project_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
 
   // Investments (2 active producers, 3 handler-only vocabulary entries)
   INVESTMENT_TRADE_SETTLED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1040' },

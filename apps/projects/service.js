@@ -712,6 +712,435 @@ export function createProjectsService(db) {
     });
   }
 
+  function parseJsonArray(value) {
+    try {
+      const parsed = JSON.parse(value || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function mapCipCommissioning(row) {
+    if (!row) return null;
+    return {
+      id: Number(row.id),
+      projectId: Number(row.project_id),
+      bookId: row.book_id,
+      ledgerId: Number(row.ledger_id),
+      idempotencyKey: row.idempotency_key,
+      requestHash: row.request_hash,
+      wbsElementIds: parseJsonArray(row.wbs_element_ids_json).map(Number),
+      sourceCostEntryIds: parseJsonArray(row.source_cost_entry_ids_json).map(Number),
+      sourceCostHash: row.source_cost_hash,
+      sourceCostVersion: Number(row.source_cost_version),
+      totalCipCents: Number(row.total_cip_cents),
+      currency: row.currency,
+      inServiceDate: row.in_service_date,
+      assetName: row.asset_name,
+      assetClass: row.asset_class,
+      assetCode: row.asset_code,
+      usefulLifeMonths: Number(row.useful_life_months),
+      residualValueCents: Number(row.residual_value_cents),
+      status: row.status,
+      requestedBy: row.requested_by,
+      requestedAt: row.requested_at,
+      approvedBy: row.approved_by,
+      approvedAt: row.approved_at,
+      approvalNotes: row.approval_notes,
+      rejectedBy: row.rejected_by,
+      rejectedAt: row.rejected_at,
+      rejectionReason: row.rejection_reason,
+      assetsAssetId: row.assets_asset_id ? Number(row.assets_asset_id) : null,
+      outboxEventId: row.outbox_event_id ? Number(row.outbox_event_id) : null,
+      attempts: Number(row.attempts || 0),
+      lastError: row.last_error || '',
+      commissionedAt: row.commissioned_at,
+      createdAt: row.created_at,
+    };
+  }
+
+  function getCipCommissioning(id) {
+    return mapCipCommissioning(db.prepare('SELECT * FROM project_cip_commissionings WHERE id = ?').get(Number(id)));
+  }
+
+  function listCipCommissionings({ projectId = null } = {}) {
+    const rows = projectId
+      ? db.prepare('SELECT * FROM project_cip_commissionings WHERE project_id = ? ORDER BY id DESC').all(Number(projectId))
+      : db.prepare('SELECT * FROM project_cip_commissionings ORDER BY id DESC').all();
+    return rows.map(mapCipCommissioning);
+  }
+
+  function computeEligibleCipSnapshot(projectId, wbsElementIds = null) {
+    const project = getProject(projectId);
+    if (!project) throw new ProjectsError(`Project #${projectId} not found.`, 404, 'PROJECT_NOT_FOUND');
+    if (String(project.accountingTrack || '').toUpperCase() !== 'INTERNAL_CAPEX') {
+      throw new ProjectsError('Only INTERNAL_CAPEX projects with approved CIP WBS elements can be commissioned.', 422, 'PROJECT_CIP_NOT_ELIGIBLE');
+    }
+    let selectedWbs;
+    if (Array.isArray(wbsElementIds) && wbsElementIds.length > 0) {
+      const ids = [...new Set(wbsElementIds.map((id) => Number(id)))];
+      if (ids.some((id) => !Number.isSafeInteger(id) || id <= 0)) {
+        throw new ProjectsError('wbsElementIds must contain positive integer ids.', 400, 'INVALID_WBS_ID');
+      }
+      selectedWbs = ids.map((id) => {
+        const wbs = getWbsElement(id);
+        if (!wbs || Number(wbs.projectId) !== Number(project.id)) {
+          throw new ProjectsError(`WBS element #${id} does not belong to project #${project.id}.`, 422, 'WBS_PROJECT_MISMATCH');
+        }
+        if (wbs.costTreatment !== 'CAPITALIZE_TO_CIP' || wbs.capitalizationGateStatus !== 'GATE_APPROVED_CAPEX') {
+          throw new ProjectsError(`WBS element #${id} is not an approved CAPITALIZE_TO_CIP element.`, 422, 'WBS_CIP_GATE_NOT_APPROVED');
+        }
+        return wbs;
+      });
+    } else {
+      selectedWbs = db.prepare(`
+        SELECT id, project_id AS projectId, parent_id AS parentId, wbs_code AS wbsCode,
+               name, element_kind AS elementKind, cost_treatment AS costTreatment,
+               capitalization_gate_status AS capitalizationGateStatus,
+               gate_attestation_by AS gateAttestationBy,
+               baseline_budget_cents AS baselineBudgetCents,
+               percent_complete_bps AS percentCompleteBps
+        FROM wbs_elements
+        WHERE project_id = ? AND cost_treatment = 'CAPITALIZE_TO_CIP'
+          AND capitalization_gate_status = 'GATE_APPROVED_CAPEX'
+        ORDER BY id ASC
+      `).all(Number(project.id));
+    }
+    if (selectedWbs.length === 0) {
+      throw new ProjectsError('No approved CAPITALIZE_TO_CIP WBS elements are available for commissioning.', 422, 'PROJECT_CIP_NOT_ELIGIBLE');
+    }
+    const wbsIds = selectedWbs.map((w) => Number(w.id));
+    const placeholders = wbsIds.map(() => '?').join(',');
+    const entries = db.prepare(`
+      SELECT id, project_id AS projectId, wbs_element_id AS wbsElementId, cost_type AS costType,
+             effective_date AS effectiveDate, amount_cents AS amountCents, effective_treatment AS effectiveTreatment,
+             description
+      FROM project_cost_entries
+      WHERE project_id = ? AND effective_treatment = 'CAPITALIZE_TO_CIP'
+        AND wbs_element_id IN (${placeholders})
+      ORDER BY id ASC
+    `).all(Number(project.id), ...wbsIds);
+    if (entries.length === 0) {
+      throw new ProjectsError('No eligible CAPITALIZE_TO_CIP cost entries exist for the selected WBS elements.', 422, 'PROJECT_CIP_NOT_ELIGIBLE');
+    }
+    const totalCipCents = entries.reduce((sum, entry) => sum + Number(entry.amountCents), 0);
+    if (!Number.isSafeInteger(totalCipCents) || totalCipCents <= 0) {
+      throw new ProjectsError('The approved CIP balance must be a positive integer-cent amount.', 422, 'PROJECT_CIP_NOT_ELIGIBLE');
+    }
+    const sourceCostEntryIds = entries.map((entry) => Number(entry.id));
+    const sourceCostVersion = Math.max(...sourceCostEntryIds);
+    const sourceCostHash = stableHash({
+      projectId: Number(project.id),
+      wbsElementIds: wbsIds,
+      entries: entries.map((entry) => ({
+        id: Number(entry.id),
+        wbsElementId: Number(entry.wbsElementId),
+        amountCents: Number(entry.amountCents),
+        effectiveDate: entry.effectiveDate,
+        effectiveTreatment: entry.effectiveTreatment,
+      })),
+    });
+    return { project, wbsElements: selectedWbs, entries, wbsElementIds: wbsIds, sourceCostEntryIds, sourceCostVersion, sourceCostHash, totalCipCents };
+  }
+
+  function requestCipCommissioning({
+    projectId,
+    inServiceDate,
+    assetName = null,
+    assetClass = 'PPE',
+    assetCode = null,
+    usefulLifeMonths = 60,
+    residualValueCents = 0,
+    wbsElementIds = null,
+    currency = 'AUD',
+    ledgerId = 1,
+    idempotencyKey = '',
+    actor = null,
+  } = {}) {
+    const project = getProject(projectId);
+    if (!project) throw new ProjectsError(`Project #${projectId} not found.`, 404, 'PROJECT_NOT_FOUND');
+    if (project.linkedAssetId || String(project.status || '').toUpperCase() === 'CAPITALIZED') {
+      throw new ProjectsError('Project CIP has already been commissioned into an asset.', 409, 'PROJECT_ALREADY_COMMISSIONED');
+    }
+    if (['CANCELLED', 'CLOSED'].includes(String(project.status || '').toUpperCase())) {
+      throw new ProjectsError('A closed or cancelled project cannot be commissioned.', 409, 'PROJECT_STATUS_NOT_COMMISSIONABLE');
+    }
+    const cleanDate = cleanDateOnly(inServiceDate, 'INVALID_IN_SERVICE_DATE');
+    const cleanAssetName = String(assetName || project.name || '').trim();
+    if (!cleanAssetName) throw new ProjectsError('assetName is required.', 400, 'ASSET_NAME_REQUIRED');
+    const cleanAssetClass = String(assetClass || 'PPE').trim().toUpperCase();
+    const cleanAssetCode = String(assetCode || `CIP-${project.projectCode}`).trim().toUpperCase();
+    const life = Math.round(Number(usefulLifeMonths || 60));
+    if (!Number.isSafeInteger(life) || life <= 0) throw new ProjectsError('usefulLifeMonths must be a positive integer.', 400, 'INVALID_USEFUL_LIFE');
+    const residual = Math.round(Number(residualValueCents || 0));
+    if (!Number.isSafeInteger(residual) || residual < 0) throw new ProjectsError('residualValueCents must be a non-negative integer.', 400, 'INVALID_RESIDUAL_VALUE');
+    const normalizedCurrency = cleanCurrency(currency);
+    const cleanLedgerId = Number(ledgerId);
+    if (!Number.isSafeInteger(cleanLedgerId) || cleanLedgerId <= 0) throw new ProjectsError('A positive ledgerId is required for CIP commissioning.', 400, 'INVALID_LEDGER_ID');
+    const snapshot = computeEligibleCipSnapshot(project.id, wbsElementIds);
+    if (residual > snapshot.totalCipCents) throw new ProjectsError('Residual value cannot exceed the approved CIP balance.', 422, 'INVALID_RESIDUAL_VALUE');
+    const requestHash = stableHash({
+      projectId: Number(project.id),
+      wbsElementIds: snapshot.wbsElementIds,
+      sourceCostHash: snapshot.sourceCostHash,
+      sourceCostVersion: snapshot.sourceCostVersion,
+      totalCipCents: snapshot.totalCipCents,
+      inServiceDate: cleanDate,
+      assetName: cleanAssetName,
+      assetClass: cleanAssetClass,
+      assetCode: cleanAssetCode,
+      usefulLifeMonths: life,
+      residualValueCents: residual,
+      currency: normalizedCurrency,
+      ledgerId: cleanLedgerId,
+    });
+    const cleanIdem = String(idempotencyKey || '').trim() || `prj_cip_${project.id}_${requestHash.slice(0, 16)}`;
+    const existingByKey = db.prepare('SELECT * FROM project_cip_commissionings WHERE idempotency_key = ?').get(cleanIdem);
+    if (existingByKey) {
+      if (existingByKey.request_hash !== requestHash) {
+        throw new ProjectsError('Idempotency key was already used with a different CIP commissioning payload.', 409, 'PROJECT_COMMISSIONING_IDEMPOTENCY_CONFLICT');
+      }
+      return { commissioning: mapCipCommissioning(existingByKey), idempotentReplay: true };
+    }
+    const existingActive = db.prepare(`
+      SELECT * FROM project_cip_commissionings
+      WHERE project_id = ? AND status IN ('PENDING_APPROVAL', 'APPROVED', 'COMMISSIONED')
+      ORDER BY id DESC LIMIT 1
+    `).get(Number(project.id));
+    if (existingActive) {
+      throw new ProjectsError('An active CIP commissioning already exists for this project.', 409, 'PROJECT_COMMISSIONING_EXISTS', { commissioningId: Number(existingActive.id) });
+    }
+    const requestedBy = String(actor?.username || actor?.id || 'system').trim();
+    const now = utcNowIso();
+    const info = db.prepare(`
+      INSERT INTO project_cip_commissionings (
+        project_id, book_id, ledger_id, idempotency_key, request_hash,
+        wbs_element_ids_json, source_cost_entry_ids_json, source_cost_hash, source_cost_version,
+        total_cip_cents, currency, in_service_date, asset_name, asset_class, asset_code,
+        useful_life_months, residual_value_cents, requested_by, requested_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      Number(project.id),
+      String(project.bookId || 'default'),
+      cleanLedgerId,
+      cleanIdem,
+      requestHash,
+      JSON.stringify(snapshot.wbsElementIds),
+      JSON.stringify(snapshot.sourceCostEntryIds),
+      snapshot.sourceCostHash,
+      snapshot.sourceCostVersion,
+      snapshot.totalCipCents,
+      normalizedCurrency,
+      cleanDate,
+      cleanAssetName,
+      cleanAssetClass,
+      cleanAssetCode,
+      life,
+      residual,
+      requestedBy,
+      now
+    );
+    return { commissioning: getCipCommissioning(Number(info.lastInsertRowid)), idempotentReplay: false };
+  }
+
+  function approveCipCommissioning({ commissioningId, approvedBy, notes = '' } = {}) {
+    const row = db.prepare('SELECT * FROM project_cip_commissionings WHERE id = ?').get(Number(commissioningId));
+    if (!row) throw new ProjectsError(`CIP commissioning #${commissioningId} not found.`, 404, 'PROJECT_COMMISSIONING_NOT_FOUND');
+    const approver = String(approvedBy || '').trim();
+    if (!approver) throw new ProjectsError('approvedBy is required.', 400, 'APPROVER_REQUIRED');
+    if (row.status === 'REJECTED') throw new ProjectsError('A rejected CIP commissioning cannot be approved.', 409, 'PROJECT_COMMISSIONING_NOT_PENDING');
+    if (row.status === 'APPROVED' || row.status === 'COMMISSIONED') {
+      if (String(row.approved_by) === approver) return { commissioning: mapCipCommissioning(row), idempotentReplay: true };
+      throw new ProjectsError('CIP commissioning is already approved.', 409, 'PROJECT_COMMISSIONING_ALREADY_APPROVED');
+    }
+    if (String(row.requested_by).toLowerCase() === approver.toLowerCase()) {
+      throw new ProjectsError('The requester cannot approve their own CIP commissioning.', 409, 'PROJECT_COMMISSIONING_SELF_APPROVAL');
+    }
+    const project = getProject(row.project_id);
+    if (!project) throw new ProjectsError(`Project #${row.project_id} not found.`, 404, 'PROJECT_NOT_FOUND');
+    if (project.linkedAssetId || String(project.status || '').toUpperCase() === 'CAPITALIZED') {
+      throw new ProjectsError('Project CIP has already been commissioned into an asset.', 409, 'PROJECT_ALREADY_COMMISSIONED');
+    }
+    let snapshot;
+    try {
+      snapshot = computeEligibleCipSnapshot(project.id, parseJsonArray(row.wbs_element_ids_json).map(Number));
+    } catch (err) {
+      db.prepare('UPDATE project_cip_commissionings SET last_error = ? WHERE id = ?').run(String(err?.message || 'CIP source changed.'), row.id);
+      throw new ProjectsError('Approved CIP source costs are no longer eligible for this commissioning request.', 409, 'PROJECT_CIP_SOURCE_STALE');
+    }
+    const storedVersion = Number(row.source_cost_version);
+    const storedIds = parseJsonArray(row.source_cost_entry_ids_json).map(Number);
+    if (
+      snapshot.sourceCostHash !== row.source_cost_hash ||
+      snapshot.sourceCostVersion !== storedVersion ||
+      snapshot.totalCipCents !== Number(row.total_cip_cents) ||
+      snapshot.sourceCostEntryIds.join(',') !== storedIds.join(',')
+    ) {
+      db.prepare('UPDATE project_cip_commissionings SET last_error = ? WHERE id = ?').run('Source CIP costs changed after commissioning request.', row.id);
+      throw new ProjectsError('Approved CIP source costs changed after the commissioning request was created.', 409, 'PROJECT_CIP_SOURCE_STALE');
+    }
+    const now = utcNowIso();
+    db.prepare(`
+      UPDATE project_cip_commissionings
+      SET status = 'APPROVED', approved_by = ?, approved_at = ?, approval_notes = ?, last_error = ''
+      WHERE id = ?
+    `).run(approver, now, String(notes || ''), row.id);
+    return { commissioning: getCipCommissioning(row.id), idempotentReplay: false };
+  }
+
+  function rejectCipCommissioning({ commissioningId, rejectedBy, reason = '' } = {}) {
+    const row = db.prepare('SELECT * FROM project_cip_commissionings WHERE id = ?').get(Number(commissioningId));
+    if (!row) throw new ProjectsError(`CIP commissioning #${commissioningId} not found.`, 404, 'PROJECT_COMMISSIONING_NOT_FOUND');
+    const rejector = String(rejectedBy || '').trim();
+    if (!rejector) throw new ProjectsError('rejectedBy is required.', 400, 'REJECTOR_REQUIRED');
+    const cleanReason = String(reason || '').trim();
+    if (!cleanReason) throw new ProjectsError('A rejection reason is required.', 400, 'REJECTION_REASON_REQUIRED');
+    if (row.status === 'REJECTED') return { commissioning: mapCipCommissioning(row), idempotentReplay: true };
+    if (row.status !== 'PENDING_APPROVAL') {
+      throw new ProjectsError('Only a pending CIP commissioning request can be rejected.', 409, 'PROJECT_COMMISSIONING_NOT_PENDING');
+    }
+    const now = utcNowIso();
+    db.prepare(`
+      UPDATE project_cip_commissionings
+      SET status = 'REJECTED', rejected_by = ?, rejected_at = ?, rejection_reason = ?, last_error = ''
+      WHERE id = ?
+    `).run(rejector, now, cleanReason, row.id);
+    return { commissioning: getCipCommissioning(row.id), idempotentReplay: false };
+  }
+
+  function dispatchCipCommissionings(assetsService, { actor = null } = {}) {
+    if (!assetsService || typeof assetsService.capitalizeProjectCipAsset !== 'function') {
+      throw new ProjectsError('A valid Entry.Assets service with capitalizeProjectCipAsset is required.', 503, 'ASSETS_COMMISSIONING_SERVICE_UNAVAILABLE');
+    }
+    const rows = db.prepare("SELECT * FROM project_cip_commissionings WHERE status = 'APPROVED' ORDER BY id ASC").all();
+    const commissioned = [];
+    const failed = [];
+    for (const row of rows) {
+      const project = getProject(row.project_id);
+      const storedWbsIds = parseJsonArray(row.wbs_element_ids_json).map(Number);
+      const storedEntryIds = parseJsonArray(row.source_cost_entry_ids_json).map(Number);
+      let assetResult;
+      try {
+        if (!project) throw new ProjectsError(`Project #${row.project_id} not found.`, 404, 'PROJECT_NOT_FOUND');
+        const snapshot = computeEligibleCipSnapshot(project.id, storedWbsIds);
+        if (
+          snapshot.sourceCostHash !== row.source_cost_hash ||
+          snapshot.sourceCostVersion !== Number(row.source_cost_version) ||
+          snapshot.totalCipCents !== Number(row.total_cip_cents) ||
+          snapshot.sourceCostEntryIds.join(',') !== storedEntryIds.join(',')
+        ) {
+          throw new ProjectsError('Approved CIP source costs changed before commissioning dispatch.', 409, 'PROJECT_CIP_SOURCE_STALE');
+        }
+        assetResult = assetsService.capitalizeProjectCipAsset({
+          sourceSystem: 'entry.projects',
+          sourceRecordId: `project_cip:${project.id}`,
+          sourceVersion: Number(row.source_cost_version),
+          sourceEventId: `project_cip_commissioning:${row.id}`,
+          bookId: String(row.book_id || project.bookId || 'default'),
+          ledgerId: Number(row.ledger_id || 1),
+          assetCode: row.asset_code,
+          name: row.asset_name,
+          assetClass: row.asset_class,
+          acquisitionDate: row.in_service_date,
+          costCents: Number(row.total_cip_cents),
+          residualValueCents: Number(row.residual_value_cents || 0),
+          usefulLifeMonths: Number(row.useful_life_months),
+          sourceProjectId: project.id,
+        });
+        const assetId = Number(assetResult?.asset?.id);
+        if (!Number.isSafeInteger(assetId) || assetId <= 0) {
+          throw new ProjectsError('Entry.Assets did not return a fixed-asset identity.', 502, 'ASSETS_COMMISSIONING_ACK_INVALID');
+        }
+        const outboxId = withTransaction(db, () => {
+          const fresh = db.prepare('SELECT * FROM project_cip_commissionings WHERE id = ?').get(row.id);
+          if (!fresh || fresh.status !== 'APPROVED') {
+            throw new ProjectsError('CIP commissioning status changed during dispatch.', 409, 'PROJECT_COMMISSIONING_STATE_CHANGED');
+          }
+          if (project.linkedAssetId && Number(project.linkedAssetId) !== assetId) {
+            throw new ProjectsError('Project is already linked to a different fixed asset.', 409, 'PROJECT_LINKED_TO_DIFFERENT_ASSET');
+          }
+          db.prepare("UPDATE projects SET linked_asset_id = ?, status = 'CAPITALIZED' WHERE id = ?").run(assetId, project.id);
+          if (storedWbsIds.length > 0) {
+            const placeholders = storedWbsIds.map(() => '?').join(',');
+            db.prepare(`
+              UPDATE wbs_elements SET capitalization_gate_status = 'COMMISSIONED'
+              WHERE project_id = ? AND id IN (${placeholders})
+            `).run(project.id, ...storedWbsIds);
+          }
+          const eventIdem = `prj_cip_${row.id}`;
+          let outboxRow = db.prepare('SELECT id FROM project_events_outbox WHERE idempotency_key = ?').get(eventIdem);
+          if (!outboxRow) {
+            const payload = {
+              projectId: Number(project.id),
+              commissioningId: Number(row.id),
+              assetId,
+              amountCents: Number(row.total_cip_cents),
+              costCents: Number(row.total_cip_cents),
+              currency: row.currency,
+              inServiceDate: row.in_service_date,
+              assetClass: row.asset_class,
+              assetCode: row.asset_code,
+              sourceProjectId: Number(project.id),
+              sourceCostVersion: Number(row.source_cost_version),
+              sourceCostHash: row.source_cost_hash,
+              sourceCostEntryIds: storedEntryIds,
+              wbsElementIds: storedWbsIds,
+            };
+            const outboxEvent = insertOutboxFact({
+              idempotencyKey: eventIdem,
+              eventType: 'PROJECT_ASSET_CAPITALIZED',
+              eventVersion: 1,
+              project,
+              wbsCode: 'CIP',
+              ledgerId: Number(row.ledger_id || 1),
+              effectiveDate: row.in_service_date,
+              description: `Commission project CIP into fixed asset ${row.asset_code}`,
+              payload,
+              actor,
+              sourceActionRef: 'projects.cip_commissioning.dispatch',
+              sourceRecordRef: `project_cip_commissionings:${row.id}`,
+            });
+            outboxRow = { id: outboxEvent.outboxEventId };
+          }
+          const now = utcNowIso();
+          db.prepare(`
+            UPDATE project_cip_commissionings
+            SET status = 'COMMISSIONED', assets_asset_id = ?, outbox_event_id = ?,
+                commissioned_at = ?, attempts = attempts + 1, last_error = ''
+            WHERE id = ?
+          `).run(assetId, Number(outboxRow.id), now, row.id);
+          return Number(outboxRow.id);
+        });
+        commissioned.push({
+          commissioningId: Number(row.id),
+          projectId: Number(project.id),
+          assetId,
+          outboxEventId: outboxId,
+          sourceCostVersion: Number(row.source_cost_version),
+          idempotentReplay: Boolean(assetResult.idempotentReplay),
+        });
+      } catch (err) {
+        db.prepare(`
+          UPDATE project_cip_commissionings SET attempts = attempts + 1, last_error = ? WHERE id = ?
+        `).run(String(err?.message || 'Projects CIP commissioning failed.').slice(0, 1000), row.id);
+        failed.push({
+          commissioningId: Number(row.id),
+          projectId: Number(row.project_id),
+          errorCode: err?.code || 'PROJECTS_CIP_COMMISSIONING_FAILED',
+          error: err?.message || 'Projects CIP commissioning failed.',
+        });
+      }
+    }
+    return {
+      processedCount: rows.length,
+      commissionedCount: commissioned.length,
+      failedCount: failed.length,
+      commissioned,
+      failed,
+    };
+  }
+
   return {
     listProjects,
     listOutboxEvents,
@@ -727,5 +1156,11 @@ export function createProjectsService(db) {
     revaluePercentageOfCompletion,
     computeProjectEvmAndPoc,
     dispatchProjectsOutbox,
+    getCipCommissioning,
+    listCipCommissionings,
+    requestCipCommissioning,
+    approveCipCommissioning,
+    rejectCipCommissioning,
+    dispatchCipCommissionings,
   };
 }
