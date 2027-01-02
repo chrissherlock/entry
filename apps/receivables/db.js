@@ -284,6 +284,26 @@ export function ensureReceivablesSchema(db) {
         posted_at TEXT
       );
 
+      CREATE TABLE IF NOT EXISTS ar_project_billing_receipts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ledger_id INTEGER NOT NULL DEFAULT 1,
+        source_system TEXT NOT NULL DEFAULT 'entry.projects',
+        source_request_id INTEGER NOT NULL,
+        idempotency_key TEXT NOT NULL UNIQUE,
+        request_kind TEXT NOT NULL CHECK (request_kind IN ('INVOICE', 'CREDIT_NOTE')),
+        payload_hash TEXT NOT NULL,
+        receivables_document_id INTEGER NOT NULL,
+        receivables_document_number TEXT NOT NULL,
+        original_invoice_id INTEGER,
+        status TEXT NOT NULL DEFAULT 'ACKNOWLEDGED' CHECK (status IN ('ACKNOWLEDGED', 'REJECTED')),
+        response_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+        UNIQUE (source_system, source_request_id, request_kind)
+      );
+      CREATE INDEX IF NOT EXISTS idx_ar_project_billing_receipts_invoice
+        ON ar_project_billing_receipts(ledger_id, original_invoice_id);
+
       CREATE TABLE IF NOT EXISTS ar_customer_statements (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         ledger_id INTEGER NOT NULL DEFAULT 1,

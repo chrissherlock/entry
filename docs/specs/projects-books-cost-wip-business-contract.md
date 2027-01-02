@@ -68,7 +68,7 @@ For contracts using a cost-accumulation model, the source fact is the eligible, 
 
 - `PROJECT_BILLABLE_WIP_ACCUMULATED` records the eligible cost entering the billable WIP asset, linked to its original source cost and project/WBS.
 - `PROJECT_BILLABLE_WIP_RELEASED` releases the previously accumulated cost when the corresponding work is billed/accepted or otherwise meets the approved release trigger. It must reference the accumulated source facts and cannot release more than the remaining unreleased balance.
-- A bill/invoice event is not a second cost accumulation. The Receivables invoice creation/acknowledgement hand-off remains #1117.
+- A bill/invoice event is not a second cost accumulation. The Receivables invoice creation/acknowledgement hand-off is implemented and verified under #1117 as a separate signed HTTP contract.
 - Unbillable, abnormal, impaired or unrecoverable amounts are written down through an explicit Books-approved expense treatment, not silently left in WIP.
 
 ### 3.3 Over-time revenue recognition — PoC valuation
@@ -158,7 +158,7 @@ The reconciliation response includes scope, as-of date, source and Books balance
 | `PROJECT_BILLABLE_WIP_RELEASED` v1 | Approved release of previously accumulated cost WIP. | Projects producer linked to accumulated source facts; Books derives release/COGS treatment. |
 | `PROJECT_POC_REVALUED` v1 | Approved period-end PoC valuation fact. | Projects producer after approved persisted workpaper; Books posts period delta. |
 | CIP commissioning | Not a WIP-recognition event. | Separate Projects-to-Assets hand-off #1114. |
-| Customer invoicing | Not a WIP-recognition event. | Separate Projects-to-Receivables hand-off #1117. |
+| Customer invoicing | Not a WIP-recognition event. | Verified separate Projects-to-Receivables hand-off #1117; does not emit project revenue-recognition events. |
 
 Event `eventVersion` and security-envelope version remain independent, as required by ADR-0037. The v2 cost payload and new event families require exact immutable Books schema registrations and positive/negative contract tests before activation. No generic schema fallback is permitted.
 

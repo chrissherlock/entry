@@ -16,7 +16,9 @@ import { mapModuleGrantToCapabilities } from '../../src/models/auth/permission-g
 import {
   resolveTrustedErpBooksBaseUrl,
   UntrustedServiceUrlError,
+  verifyModuleDispatchHeader,
 } from '../../packages/shared-config/index.js';
+import { evaluateCrossModuleAuthority } from '../../src/models/shared/cross-module-security.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
@@ -515,6 +517,67 @@ export function createReceivablesApp({
         limit: req.query.limit || 100,
       }) });
     } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/internal/project-billing-requests', async (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const idempotencyKey = String(req.headers['idempotency-key'] || body.idempotencyKey || '').trim();
+      const moduleGuid = String(req.headers['x-module-guid'] || '').trim().toLowerCase();
+      const validHmac = verifyModuleDispatchHeader(req.headers['x-entry-module-auth'], {
+        moduleKey: 'entry.projects',
+        moduleGuid,
+        idempotencyKey,
+      });
+      if (!validHmac) {
+        return res.status(403).json({ error: 'Valid Entry.Projects X-Entry-Module-Auth HMAC proof is required.', code: 'UNTRUSTED_PROJECTS_PRODUCER' });
+      }
+      const candidateLedgerId = Number(body.ledgerId);
+      if (!Number.isSafeInteger(candidateLedgerId) || candidateLedgerId <= 0) {
+        return res.status(400).json({ error: 'ledgerId must be a positive integer.', code: 'INVALID_LEDGER_ID' });
+      }
+      if (Number(ledgerIdFor(req)) !== candidateLedgerId) {
+        return res.status(403).json({ error: 'The requested Receivables billing ledger scope is not authorized.', code: 'RECEIVABLES_LEDGER_SCOPE_FORBIDDEN' });
+      }
+      const entityId = String(body.entityId || '').trim();
+      if (!entityId || (req.headers['x-entity-id'] && String(req.headers['x-entity-id']).trim() !== entityId)) {
+        return res.status(403).json({ error: 'Project billing entity scope is missing or does not match the request scope.', code: 'RECEIVABLES_BILLING_SCOPE_FORBIDDEN' });
+      }
+      const decision = evaluateCrossModuleAuthority({
+        envelopeHeader: req.headers['x-entry-security-envelope'] || '',
+        legacyModuleAuthHeader: '',
+        expectedRecipientModule: 'entry.receivables',
+        expectedCapability: 'receivables:wip_invoice:create',
+        producerModule: 'entry.projects',
+        producerGuid: moduleGuid,
+        idempotencyKey,
+        tenantErpGuid: req.identityContext?.tenantErpGuid || req.system?.erpGuid || 'default',
+        ledgerId: candidateLedgerId,
+        transport: 'async',
+        allowLegacyV1: false,
+      });
+      if (!decision.allowed) {
+        return res.status(403).json({ error: decision.reason, code: 'UNTRUSTED_PROJECTS_PRODUCER' });
+      }
+      req.crossModuleAuth = decision;
+      let booksMetadata = null;
+      if (body.eventType === 'PROJECT_BILLING_INVOICE_REQUESTED') {
+        const taxCodes = Array.isArray(body.lines) ? body.lines.map((line) => line?.taxCode).filter(Boolean) : [];
+        booksMetadata = await loadBooksMetadata(req, {
+          ledgerId: candidateLedgerId,
+          entityId,
+          effectiveDate: body.issueDate || new Date().toISOString().slice(0, 10),
+          taxCodes,
+        });
+      }
+      const result = getContext(req).service.ingestProjectBillingRequest(body, {
+        booksMetadata,
+        actor: 'entry.projects.billing',
+      });
+      return res.status(result.idempotentReplay ? 200 : 201).json(result);
+    } catch (err) {
+      return handleError(res, req, err);
+    }
   });
 
   router.post('/api/v1/invoices', requireDomainRole(['ar_billing_clerk', 'ar_approver', 'credit_warning_acknowledger'], { legacyRoles: ['ar_specialist', 'bookkeeper'] }), requireFinancialIdempotencyKey, async (req, res) => {
@@ -1038,6 +1101,7 @@ export function createReceivablesApp({
       if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
       const result = await getContext(req).service.dispatchReceivablesOutbox({
         erpBooksBaseUrl: baseUrl, authHeaders, moduleGuid, ledgerId,
+        ...(typeof fetchImpl === 'function' ? { fetchImpl } : {}),
       });
       res.json(result);
     } catch (err) {

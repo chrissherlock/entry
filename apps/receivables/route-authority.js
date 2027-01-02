@@ -1,6 +1,7 @@
 /** Module-owned route authority policy (#1137). */
 export const MODULE_ROUTE_RULES = Object.freeze([
   Object.freeze({ method: 'GET', path: '/api/v1/workbench/capabilities', pattern: "^/api/v1/workbench/capabilities$", node: 'receivables:customer:read' }),
+  Object.freeze({ method: 'POST', path: '/api/v1/internal/project-billing-requests', pattern: "^/api/v1/internal/project-billing-requests$", exemption: 'machine-signed' }),
   Object.freeze({ method: 'GET', path: '/api/v1/credit-limit-policies', pattern: "^/api/v1/credit-limit-policies$", exemption: 'module-existing-guard' }),
   Object.freeze({ method: 'POST', path: '/api/v1/credit-limit-policies', pattern: "^/api/v1/credit-limit-policies$", exemption: 'module-existing-guard' }),
   Object.freeze({ method: 'POST', path: '/api/v1/credit-limit-policies/:id/close', pattern: "^/api/v1/credit-limit-policies/[^/]+/close$", exemption: 'module-existing-guard' }),

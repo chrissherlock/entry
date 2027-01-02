@@ -631,3 +631,88 @@ export function validateStockProjectMaterialCostPayload(payload) {
   }
   return { valid: errors.length === 0, errors };
 }
+
+export const PROJECT_BILLING_CONTRACT_VERSION = '1.0';
+export const PROJECT_BILLING_EVENT_TYPES = Object.freeze([
+  'PROJECT_BILLING_INVOICE_REQUESTED',
+  'PROJECT_BILLING_CREDIT_NOTE_REQUESTED',
+]);
+
+function validateProjectBillingCommon(payload, errors, expectedEventType) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    errors.push('Project billing payload must be a plain object.');
+    return;
+  }
+  for (const key of FORBIDDEN_CROSS_MODULE_KEYS) {
+    if (key in payload) errors.push(`Forbidden key "${key}" is not allowed in Projects-Receivables billing payloads.`);
+  }
+  if (String(payload.contractVersion || '') !== PROJECT_BILLING_CONTRACT_VERSION) {
+    errors.push(`Unsupported contractVersion "${payload.contractVersion}" (expected "${PROJECT_BILLING_CONTRACT_VERSION}").`);
+  }
+  if (String(payload.eventType || '') !== expectedEventType) {
+    errors.push(`Unsupported eventType "${payload.eventType}" (expected "${expectedEventType}").`);
+  }
+  if (String(payload.sourceSystem || '') !== 'entry.projects') {
+    errors.push(`Invalid sourceSystem "${payload.sourceSystem}" (expected "entry.projects").`);
+  }
+  if (typeof payload.idempotencyKey !== 'string' || payload.idempotencyKey.trim().length < 6) {
+    errors.push('idempotencyKey must be a stable non-empty string (min 6 chars).');
+  }
+  if (typeof payload.entityId !== 'string' || !payload.entityId.trim()) errors.push('entityId is required.');
+  if (typeof payload.bookId !== 'string' || !payload.bookId.trim()) errors.push('bookId is required.');
+  if (!Number.isSafeInteger(Number(payload.ledgerId)) || Number(payload.ledgerId) <= 0) errors.push('ledgerId must be a positive safe integer.');
+  for (const field of ['sourceRequestId', 'projectId', 'customerId']) {
+    if (!Number.isSafeInteger(Number(payload[field])) || Number(payload[field]) <= 0) errors.push(`${field} must be a positive safe integer.`);
+  }
+  if (typeof payload.projectCode !== 'string' || !payload.projectCode.trim()) errors.push('projectCode is required.');
+  if (typeof payload.currency !== 'string' || !/^[A-Z]{3}$/.test(payload.currency)) errors.push('currency must be a three-letter uppercase code.');
+}
+
+export function validateProjectBillingInvoiceRequestPayload(payload) {
+  const errors = [];
+  validateProjectBillingCommon(payload, errors, 'PROJECT_BILLING_INVOICE_REQUESTED');
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return { valid: false, errors };
+  if (typeof payload.invoiceNumber !== 'string' || !payload.invoiceNumber.trim()) errors.push('invoiceNumber is required.');
+  if (!isCalendarDate(payload.issueDate)) errors.push('issueDate must be a valid YYYY-MM-DD date.');
+  if (payload.dueDate !== null && payload.dueDate !== undefined && !isCalendarDate(payload.dueDate)) errors.push('dueDate must be a valid YYYY-MM-DD date when supplied.');
+  if (String(payload.taxTreatment || '') !== 'TAX_EXCLUSIVE') errors.push('taxTreatment must be TAX_EXCLUSIVE.');
+  if (!Array.isArray(payload.lines) || payload.lines.length === 0 || payload.lines.length > 500) {
+    errors.push('lines must contain between 1 and 500 invoice request lines.');
+  } else {
+    const lineNos = new Set();
+    const sourceKeys = new Set();
+    for (const line of payload.lines) {
+      if (!line || typeof line !== 'object' || Array.isArray(line)) {
+        errors.push('Every project billing line must be an object.');
+        continue;
+      }
+      const lineNo = Number(line.lineNo);
+      if (!Number.isSafeInteger(lineNo) || lineNo <= 0 || lineNos.has(lineNo)) errors.push('Each lineNo must be a unique positive integer.');
+      lineNos.add(lineNo);
+      const sourceType = String(line.sourceType || '').trim().toUpperCase();
+      const sourceId = Number(line.sourceId);
+      if (!['TIME', 'EXPENSE', 'MILESTONE'].includes(sourceType)) errors.push('sourceType must be TIME, EXPENSE or MILESTONE.');
+      if (!Number.isSafeInteger(sourceId) || sourceId <= 0) errors.push('sourceId must be a positive safe integer.');
+      const sourceKey = `${sourceType}:${sourceId}`;
+      if (sourceKeys.has(sourceKey)) errors.push('A source WIP row may appear only once in a billing request.');
+      sourceKeys.add(sourceKey);
+      if (!Number.isSafeInteger(Number(line.amountCents)) || Number(line.amountCents) <= 0) errors.push('Each line requires positive integer amountCents.');
+      if (typeof line.description !== 'string' || !line.description.trim()) errors.push('Each line requires a non-empty description.');
+      if (typeof line.taxCode !== 'string' || !line.taxCode.trim()) errors.push('Each line requires a taxCode.');
+    }
+  }
+  return { valid: errors.length === 0, errors };
+}
+
+export function validateProjectBillingCreditNoteRequestPayload(payload) {
+  const errors = [];
+  validateProjectBillingCommon(payload, errors, 'PROJECT_BILLING_CREDIT_NOTE_REQUESTED');
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return { valid: false, errors };
+  for (const field of ['originalSourceRequestId', 'originalReceivablesInvoiceId', 'amountCents']) {
+    if (!Number.isSafeInteger(Number(payload[field])) || Number(payload[field]) <= 0) errors.push(`${field} must be a positive safe integer.`);
+  }
+  if (typeof payload.creditMemoNumber !== 'string' || !payload.creditMemoNumber.trim()) errors.push('creditMemoNumber is required.');
+  if (!isCalendarDate(payload.memoDate)) errors.push('memoDate must be a valid YYYY-MM-DD date.');
+  if (typeof payload.reason !== 'string' || payload.reason.trim().length < 10) errors.push('reason must contain at least 10 characters.');
+  return { valid: errors.length === 0, errors };
+}
