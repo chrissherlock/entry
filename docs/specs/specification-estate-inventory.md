@@ -452,3 +452,14 @@ These JavaScript files are not treated as ordinary implementation files for inve
 | `src/models/shared/schema-timing.js` | Schema Timing *(source contract candidate)* | Source-controlled registry / schema / policy contract | Shared platform / module authority to confirm | Not yet verified | Candidate — explicitly named registry, schema, identity, permission, SoD or cross-module contract source; content review required. | `9506480127de1b3067ec3dcb7fd880a9c7c8961e` | 1137 | Source-controlled contract | Unassigned | Not yet extracted | Not yet extracted | Not yet extracted | Not yet assessed | Unassigned |
 
 **Source-code contract candidates:** 27. **Combined Markdown, non-Markdown and selected source contract candidates:** 356. Counts are discovery candidates, not the final number of normative specifications.
+
+
+## 8. ADR index sub-inventory
+
+The ADR index contains 0 decision entries and 0 distinct identifiers. Two identifiers are duplicated in the index and file paths: ADR-0028 and ADR-0029. This table records the index's declared title and status plus the baseline file blob. The individual ADR metadata and decision headings must still be compared with the index.
+
+| ADR ID | Index title | Index status | File path | Baseline blob SHA | Bytes | Identifier check | File/index reconciliation |
+|---|---|---|---|---|---:|---|---|
+
+
+**ADR index review:** 0 indexed entries, 43 ADR files, 0 distinct IDs. The file/index status comparison is incomplete; F-1432-001 and F-1432-009 record confirmed collisions and approval-status contradictions.
