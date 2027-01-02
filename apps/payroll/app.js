@@ -63,8 +63,9 @@ export function createPayrollApp({
     };
   }
   function ensureAcknowledgementWorker(ctx, leasingBaseUrl) {
-    if (!leasingBaseUrl || acknowledgementWorkerTimers.has(ctx.slug)) return;
+    if (ctx.closed || !leasingBaseUrl || acknowledgementWorkerTimers.has(ctx.slug)) return;
     const timer = setInterval(() => {
+      if (ctx.closed || !ctx.payrollDb) return;
       void dispatchPayrollAcknowledgementOutbox(ctx.payrollDb, {
         leasingBaseUrl,
         requestTracing,
@@ -105,7 +106,7 @@ export function createPayrollApp({
         : path.join(path.resolve(dataDir), 'apps', 'payroll', `${slug}.db`);
       const payrollDb = openPayrollDatabase(dbPath);
       const migration = migratePayrollFromEntryDb(sourceEntryDb, payrollDb);
-      entry = { slug, payrollDb, migration };
+      entry = { slug, payrollDb, migration, closed: false };
       dbCache.set(slug, entry);
     }
 
@@ -424,6 +425,11 @@ export function createPayrollApp({
   });
 
   router.closeAll = () => {
+    for (const entry of dbCache.values()) entry.closed = true;
+    for (const [slug, timer] of acknowledgementWorkerTimers.entries()) {
+      clearInterval(timer);
+      acknowledgementWorkerTimers.delete(slug);
+    }
     for (const { payrollDb } of dbCache.values()) {
       try {
         payrollDb.close();
