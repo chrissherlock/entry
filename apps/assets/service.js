@@ -39,6 +39,9 @@ export function createAssetsService(db) {
                accumulated_impairment_cents AS accumulatedImpairmentCents,
                ledger_id AS ledgerId,
                source_project_id AS sourceProjectId, status,
+               source_system AS sourceSystem, source_record_id AS sourceRecordId,
+               source_version AS sourceVersion, source_event_id AS sourceEventId,
+               depreciation_basis_cents AS depreciationBasisCents,
                disposed_date AS disposedDate, disposal_proceeds_cents AS disposalProceedsCents,
                disposal_gain_loss_cents AS disposalGainLossCents
         FROM fixed_assets WHERE id = ?
@@ -144,7 +147,7 @@ export function createAssetsService(db) {
       // AU 200% diminishing value: (NBV * 2 / usefulLifeYears) / 12 = NBV * 2 / usefulLifeMonths
       depCents = Number(roundHalfUpBigInt(BigInt(asset.netBookValueCents) * 2n, BigInt(asset.usefulLifeMonths)));
     } else {
-      const depreciableBase = asset.costCents - asset.residualValueCents;
+      const depreciableBase = (asset.depreciationBasisCents ?? asset.costCents) - asset.residualValueCents;
       depCents = Number(roundHalfUpBigInt(BigInt(depreciableBase), BigInt(asset.usefulLifeMonths)));
     }
     depCents = Math.min(depreciableRemaining, Math.max(1, depCents));
@@ -767,9 +770,165 @@ export function createAssetsService(db) {
     });
   }
 
+  function syncRouAsset({
+    eventType,
+    sourceSystem = 'entry.lease',
+    sourceRecordId,
+    sourceEventId = null,
+    sourceVersion = null,
+    bookId = 'default',
+    ledgerId = 1,
+    assetCode = null,
+    name = null,
+    assetClass = 'ROU_ASSET',
+    effectiveDate,
+    carryingAmountCents,
+    usefulLifeMonths = 36,
+  } = {}) {
+    const supported = new Set(['lease.activated', 'lease.modified', 'lease.terminated']);
+    if (!supported.has(eventType)) {
+      throw new AssetsError(`Unsupported Leasing ROU sync event type "${eventType}".`, 400, 'INVALID_ROU_SYNC_EVENT_TYPE');
+    }
+    const cleanSourceSystem = String(sourceSystem || 'entry.lease').trim();
+    const cleanSourceRecordId = String(sourceRecordId || '').trim();
+    if (!cleanSourceSystem || !cleanSourceRecordId) {
+      throw new AssetsError('A stable source_system and source_record_id are required for ROU asset sync.', 400, 'ROU_SOURCE_ID_REQUIRED');
+    }
+    const version = Number(sourceVersion);
+    if (!Number.isSafeInteger(version) || version <= 0) {
+      throw new AssetsError('A positive integer source version is required for ROU asset sync.', 400, 'ROU_SOURCE_VERSION_REQUIRED');
+    }
+    const cleanBookId = String(bookId || 'default').trim();
+    const cleanLedgerId = Number(ledgerId);
+    if (!Number.isSafeInteger(cleanLedgerId) || cleanLedgerId <= 0) {
+      throw new AssetsError('A positive ledgerId is required for ROU asset sync.', 400, 'INVALID_ROU_LEDGER_SCOPE');
+    }
+    const cleanDate = String(effectiveDate || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+      throw new AssetsError('A YYYY-MM-DD effectiveDate is required for ROU asset sync.', 400, 'INVALID_ROU_EFFECTIVE_DATE');
+    }
+    const carrying = Number(carryingAmountCents);
+    if (!Number.isSafeInteger(carrying) || carrying < 0) {
+      throw new AssetsError('ROU carryingAmountCents must be a non-negative integer.', 422, 'INVALID_ROU_CARRYING_AMOUNT');
+    }
+    const life = Math.max(1, Math.round(Number(usefulLifeMonths || 36)));
+
+    return withTransaction(db, () => {
+      const existing = db.prepare(
+        'SELECT * FROM fixed_assets WHERE source_system = ? AND source_record_id = ?'
+      ).get(cleanSourceSystem, cleanSourceRecordId);
+      if (existing) {
+        if (String(existing.book_id) !== cleanBookId || Number(existing.ledger_id) !== cleanLedgerId) {
+          throw new AssetsError('The existing sourced ROU asset has a different book or ledger scope.', 409, 'ASSET_SOURCE_SCOPE_MISMATCH');
+        }
+        const currentVersion = Number(existing.source_version || 0);
+        if (version < currentVersion) {
+          throw new AssetsError(
+            `Source version ${version} is stale; current version is ${currentVersion}.`,
+            409,
+            'ASSET_SOURCE_VERSION_STALE'
+          );
+        }
+        if (version === currentVersion) {
+          return { asset: getAsset(existing.id), outboxEvent: null, idempotentReplay: true, appliedVersion: version };
+        }
+        if (eventType === 'lease.activated') {
+          throw new AssetsError('A sourced ROU asset already exists for this lease contract.', 409, 'ASSET_SOURCE_ALREADY_EXISTS');
+        }
+        if (eventType === 'lease.modified') {
+          if (existing.status !== 'ACTIVE') {
+            throw new AssetsError('Cannot synchronise a modification for a non-active sourced ROU asset.', 409, 'ASSET_SOURCE_STATE_CONFLICT');
+          }
+          if (carrying <= 0) {
+            throw new AssetsError('ROU carrying amount must be positive for a modification.', 422, 'INVALID_ROU_CARRYING_AMOUNT');
+          }
+          const newCost = carrying + Number(existing.accumulated_depreciation_cents || 0) + Number(existing.accumulated_impairment_cents || 0);
+          db.prepare(`
+            UPDATE fixed_assets
+            SET name = ?, asset_class = ?, cost_cents = ?, residual_value_cents = 0,
+                useful_life_months = ?, depreciation_method = 'STRAIGHT_LINE',
+                depreciation_basis_cents = ?, source_version = ?, source_event_id = ?
+            WHERE id = ?
+          `).run(
+            String(name || existing.name),
+            String(assetClass || existing.asset_class || 'ROU_ASSET'),
+            newCost,
+            life,
+            carrying,
+            version,
+            sourceEventId,
+            existing.id
+          );
+          return { asset: getAsset(existing.id), outboxEvent: null, idempotentReplay: false, appliedVersion: version };
+        }
+        if (eventType === 'lease.terminated') {
+          if (existing.status === 'DISPOSED') {
+            db.prepare(`
+              UPDATE fixed_assets
+              SET source_version = ?, source_event_id = ?, disposed_date = COALESCE(disposed_date, ?)
+              WHERE id = ?
+            `).run(version, sourceEventId, cleanDate, existing.id);
+            return { asset: getAsset(existing.id), outboxEvent: null, idempotentReplay: true, appliedVersion: version };
+          }
+          const nbv = Math.max(0, Number(existing.cost_cents) - Number(existing.accumulated_depreciation_cents || 0) - Number(existing.accumulated_impairment_cents || 0));
+          db.prepare(`
+            UPDATE fixed_assets
+            SET status = 'DISPOSED', disposed_date = ?, disposal_proceeds_cents = 0,
+                disposal_gain_loss_cents = ?, source_version = ?, source_event_id = ?
+            WHERE id = ?
+          `).run(cleanDate, -nbv, version, sourceEventId, existing.id);
+          return { asset: getAsset(existing.id), outboxEvent: null, idempotentReplay: false, appliedVersion: version };
+        }
+      }
+
+      if (eventType !== 'lease.activated') {
+        throw new AssetsError('No sourced fixed asset exists for this Leasing ROU lifecycle event.', 404, 'ASSET_SOURCE_ASSET_MISSING');
+      }
+      if (carrying <= 0) {
+        throw new AssetsError('ROU carrying amount must be positive on activation.', 422, 'INVALID_ROU_CARRYING_AMOUNT');
+      }
+      const cleanAssetCode = String(assetCode || `ROU-${cleanSourceRecordId}`).trim();
+      const cleanName = String(name || `ROU Asset ${cleanSourceRecordId}`).trim();
+      const conflict = db.prepare('SELECT id FROM fixed_assets WHERE book_id = ? AND asset_code = ?').get(cleanBookId, cleanAssetCode);
+      if (conflict) {
+        throw new AssetsError('An unrelated asset already uses this ROU asset code in the book.', 409, 'ASSET_CODE_CONFLICT');
+      }
+      const info = db.prepare(`
+        INSERT INTO fixed_assets (
+          book_id, asset_code, name, asset_class, acquisition_date, cost_cents,
+          residual_value_cents, useful_life_months, depreciation_method,
+          accumulated_depreciation_cents, accumulated_impairment_cents, ledger_id,
+          status, source_system, source_record_id, source_version, source_event_id,
+          depreciation_basis_cents
+        ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, 'STRAIGHT_LINE', 0, 0, ?, 'ACTIVE', ?, ?, ?, ?, ?)
+      `).run(
+        cleanBookId,
+        cleanAssetCode,
+        cleanName,
+        String(assetClass || 'ROU_ASSET'),
+        cleanDate,
+        carrying,
+        life,
+        cleanLedgerId,
+        cleanSourceSystem,
+        cleanSourceRecordId,
+        version,
+        sourceEventId,
+        carrying
+      );
+      return {
+        asset: getAsset(Number(info.lastInsertRowid)),
+        outboxEvent: null,
+        idempotentReplay: false,
+        appliedVersion: version,
+      };
+    });
+  }
+
   return {
     getAsset,
     capitalizeAsset,
+    syncRouAsset,
     runMonthlyDepreciation,
     impairAsset,
     reverseAssetEvent,

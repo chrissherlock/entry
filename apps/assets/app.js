@@ -82,7 +82,7 @@ export function createAssetsApp({ express, dataDir, inMemory = false, resolveSys
   router.get('/api/v1/assets', authMw, (req, res) => {
     try {
       const assets = getContext(req).assetsDb
-        .prepare('SELECT id, asset_code AS assetCode, name, asset_class AS assetClass, acquisition_date AS acquisitionDate, cost_cents AS costCents, residual_value_cents AS residualValueCents, useful_life_months AS usefulLifeMonths, depreciation_method AS depreciationMethod, accumulated_depreciation_cents AS accumulatedDepreciationCents, accumulated_impairment_cents AS accumulatedImpairmentCents, ledger_id AS ledgerId, status, disposed_date AS disposedDate FROM fixed_assets ORDER BY id DESC')
+        .prepare('SELECT id, book_id AS bookId, asset_code AS assetCode, name, asset_class AS assetClass, acquisition_date AS acquisitionDate, cost_cents AS costCents, residual_value_cents AS residualValueCents, useful_life_months AS usefulLifeMonths, depreciation_method AS depreciationMethod, accumulated_depreciation_cents AS accumulatedDepreciationCents, accumulated_impairment_cents AS accumulatedImpairmentCents, ledger_id AS ledgerId, source_system AS sourceSystem, source_record_id AS sourceRecordId, source_version AS sourceVersion, source_event_id AS sourceEventId, depreciation_basis_cents AS depreciationBasisCents, status, disposed_date AS disposedDate FROM fixed_assets ORDER BY id DESC')
         .all()
         .map((a) => ({ ...a, netBookValueCents: a.status === 'ACTIVE' ? a.costCents - a.accumulatedDepreciationCents - a.accumulatedImpairmentCents : 0 }));
       res.json({ assets });
@@ -331,6 +331,8 @@ export function createAssetsApp({ express, dataDir, inMemory = false, resolveSys
       handleError(res, req, err);
     }
   });
+
+  router.getServiceForRequest = (req) => getContext(req).service;
 
   router.closeAll = () => {
     for (const { assetsDb } of dbCache.values()) {

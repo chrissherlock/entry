@@ -27,6 +27,11 @@ export function ensureAssetsSchema(db) {
       accumulated_impairment_cents  INTEGER NOT NULL DEFAULT 0,
       ledger_id                    INTEGER NOT NULL DEFAULT 1,
       source_project_id            INTEGER,
+      source_system                TEXT,
+      source_record_id             TEXT,
+      source_version               INTEGER,
+      source_event_id              TEXT,
+      depreciation_basis_cents     INTEGER,
       status                       TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'DISPOSED', 'WRITTEN_OFF')),
       disposed_date                TEXT,
       disposal_proceeds_cents      INTEGER,
@@ -115,6 +120,12 @@ export function ensureAssetsSchema(db) {
   const cols = new Set(db.prepare('PRAGMA table_info(fixed_assets)').all().map((r) => r.name));
   if (!cols.has('accumulated_impairment_cents')) db.exec('ALTER TABLE fixed_assets ADD COLUMN accumulated_impairment_cents INTEGER NOT NULL DEFAULT 0');
   if (!cols.has('ledger_id')) db.exec('ALTER TABLE fixed_assets ADD COLUMN ledger_id INTEGER NOT NULL DEFAULT 1');
+  if (!cols.has('source_system')) db.exec('ALTER TABLE fixed_assets ADD COLUMN source_system TEXT');
+  if (!cols.has('source_record_id')) db.exec('ALTER TABLE fixed_assets ADD COLUMN source_record_id TEXT');
+  if (!cols.has('source_version')) db.exec('ALTER TABLE fixed_assets ADD COLUMN source_version INTEGER');
+  if (!cols.has('source_event_id')) db.exec('ALTER TABLE fixed_assets ADD COLUMN source_event_id TEXT');
+  if (!cols.has('depreciation_basis_cents')) db.exec('ALTER TABLE fixed_assets ADD COLUMN depreciation_basis_cents INTEGER');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_fixed_assets_source_identity ON fixed_assets(source_system, source_record_id) WHERE source_system IS NOT NULL AND source_record_id IS NOT NULL');
   const outboxCols = new Set(db.prepare('PRAGMA table_info(asset_events_outbox)').all().map((r) => r.name));
   if (!outboxCols.has('reversal_of_outbox_id')) db.exec('ALTER TABLE asset_events_outbox ADD COLUMN reversal_of_outbox_id INTEGER');
   if (!outboxCols.has('event_version')) db.exec('ALTER TABLE asset_events_outbox ADD COLUMN event_version INTEGER NOT NULL DEFAULT 1');

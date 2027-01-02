@@ -82,6 +82,7 @@ export function createLeasingRouter({
   resolveAudit = null,
   getLedgerId = null,
   resolveModuleGuid = (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: Boolean(req?.system?.erpGuid) }),
+  resolveAssetsService = null,
   erpBooksBaseUrl: serverErpBooksBaseUrl = null,
 } = {}) {
   const router = express.Router();
@@ -1143,6 +1144,23 @@ export function createLeasingRouter({
   router.get('/api/v1/assets-sync/events', (req, res) => {
     const ctx = getLeasingContext(req);
     res.json({ events: ctx.enterprise.listAssetSyncEvents({ status: req.query.status || null }) });
+  });
+
+  router.post('/api/v1/assets-sync/dispatch', (req, res, next) => {
+    try {
+      const ctx = getLeasingContext(req);
+      const assetsService = typeof resolveAssetsService === 'function' ? resolveAssetsService(req) : null;
+      if (!assetsService || typeof assetsService.syncRouAsset !== 'function') {
+        return res.status(503).json({
+          error: { code: 'ASSETS_SYNC_SERVICE_UNAVAILABLE', message: 'The tenant Entry.Assets service is unavailable.' },
+          requestId: req.requestId || '',
+        });
+      }
+      const result = ctx.enterprise.syncPendingRouAssetsToAssetsService(assetsService);
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
   });
 
   router.post('/api/v1/subleases', (req, res) => {

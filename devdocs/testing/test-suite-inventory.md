@@ -133,6 +133,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/modules/leasing/leasing-route-authority-http.test.js` — #1034 AC-08.2 mounted Leasing router with route-authority middleware proving read/create/approve capability-node positive and negative HTTP paths, including denial before sensitive credit-review and settlement handlers.
 - `test/integration/books/leasing-enterprise-ledger-events.test.js` — #1178 fixed Books lease remeasurement, reclassification and termination journal derivation plus fail-closed validation cases.
 - `test/integration/cross-module/leasing-books-posting-contract-e2e.test.js` — #1178 mounted Leasing route, signed outbox delivery, Books posting, reconciliation outcomes and legacy reversal.
+- `test/integration/cross-module/leasing-rou-assets-production-sync.test.js` — #1113 mounted Leasing→Assets production dispatch, stable source identity/version, duplicate/lost-response replay, modification/termination, process restart, main `createApp` injection, missing-asset/stale-version/scope-mismatch failures and zero Assets emission records.
 - `test/integration/cross-module/payables-treasury-production-handoff.test.js` — #1111 mounted Payables hand-off creation, dispatch authority, signed Treasury receiver validation, timeout-after-commit retry, dead-letter and identity reconciliation.
 - `test/integration/books/ledger-events-http-authority.test.js`
 - `test/integration/books/outbox-webhooks.test.js`
