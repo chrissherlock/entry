@@ -247,14 +247,15 @@ Approved jurisdiction scope, normative tax behaviour and current implementation/
 
 `docs/specs/cross-module-security-architecture.md` declares itself an "Accepted — normative runtime contract" and identifies ADR-0028 through ADR-0032 and ADR-0036 as the accepted decision set.
 
-Within that referenced ADR set:
-- `docs/adr/0029-cross-module-delegation-and-producer-grants.md` has metadata `Status: Accepted`, but its decision heading is `## Decision (proposed)`.
-- `docs/adr/0031-cross-module-security-envelope-and-transport-convergence.md` has metadata `Status: Accepted`, but its decision heading is `## Decision (proposed)`.
-- `docs/adr/0032-consolidate-cross-module-security-mechanisms.md` has metadata `Status: Accepted`, but its decision heading is `## Decision (proposed)`.
+Within that referenced ADR set, the ADR index and individual records disagree:
+- `docs/adr/README.md` lists the Security ADR-0028, Security ADR-0029, ADR-0030, ADR-0031 and ADR-0032 as `Proposed`, while the corresponding ADR files declare `Status: Accepted`.
+- `docs/adr/0029-cross-module-delegation-and-producer-grants.md` declares `Status: Accepted`, but its decision heading is `## Decision (proposed)`.
+- `docs/adr/0031-cross-module-security-envelope-and-transport-convergence.md` declares `Status: Accepted`, but its decision heading is `## Decision (proposed)`.
+- `docs/adr/0032-consolidate-cross-module-security-mechanisms.md` declares `Status: Accepted`, but its decision heading is `## Decision (proposed)`.
 
 **Why this is a defect**
 
-The accepted architecture claims to rely on decisions that the ADR bodies still label as proposed. Reviewers cannot tell whether the proposed text was accepted in full, partially accepted, superseded or left open. This weakens the authority of the cross-module security contract and can leave implementers relying on unapproved details.
+The accepted architecture claims to rely on decisions that the ADR bodies still label as proposed. Reviewers cannot tell whether each decision was accepted in full, partially accepted, superseded or left open. The ADR index, individual records and companion security specification make different approval claims. This weakens the authority of the cross-module security contract and can leave implementers relying on unapproved details.
 
 **Required disposition**
 
