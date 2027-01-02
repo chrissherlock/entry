@@ -293,6 +293,29 @@ If the code registry is treated as the authority, a code change can silently alt
 Define the normative capability/subrole requirements and stable identifiers in the approved specification. Treat the executable registry as the implementation representation that must conform to those requirements. Add a bidirectional conformance check and an explicit exception process for approved capability changes. Retain code as the runtime source for what is currently loaded, not the authority for what Entry requires.
 
 
+
+### F-1432-011 — Cross-module current-state inventories are not consistently pinned to the source state they describe
+
+| Attribute | Value |
+|---|---|
+| Severity | MEDIUM |
+| Disposition | Confirmed evidence-freshness defect |
+| Affected area | Cross-module producer inventory, initiating-principal provenance, interaction registry and conformance claims |
+| Existing owner | #1434 (shared-platform contracts), #1436 (conformance reconciliation), #1439 (traceability) |
+
+**Evidence**
+
+- `docs/specs/trusted-event-initiating-principal-inventory.md` says it is a current-state source inventory reviewed against `main` on 2026-12-29. Issue #1102 was closed on 2026-12-30 with a documented implementation across additional producer paths and Books ingress/provenance enforcement. The inventory's review predates that completion.
+- `docs/specs/cross-module-producer-trace-register.md` declares its 83-interaction counts verified against `main` and identifies registry version 2.3.0, but does not pin the source commit SHA or audit date in its opening metadata.
+
+**Why this is a defect**
+
+A mutable branch name and a registry version alone do not identify the complete source state used for a conformance claim. A current-state inventory reviewed before a material issue closes may no longer represent the current producer landscape. Readers cannot reproduce or safely rely on the stated status.
+
+**Required disposition**
+
+#1436 must assign each conformance/current-state register an exact source commit, review date, evidence/test references and freshness rule. Re-audit the initiating-principal inventory against the post-#1102 source state, reconcile Stock/Payroll and other producer classifications, and record remaining non-outbox audit adoption separately. Keep normative target requirements in the governing contracts.
+
 ## 3. Structural review of canonical module specifications
 
 The 12 canonical files listed by `docs/specs/modules/README.md` were checked for the Module Specification Standard's visible structural baseline.
