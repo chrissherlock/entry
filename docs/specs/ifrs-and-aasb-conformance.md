@@ -1,11 +1,14 @@
-# IFRS & AASB Conformance Specification and Forensic Defect Ledger
+# IFRS & AASB Conformance Register and Forensic Defect Ledger
 
-- **Status:** Active Conformance Baseline (100% Full-Codebase Forensic Source Audit — All 5 Domains + All 8 Blind Spots, `P0`–`P3`)
+- **Document Role:** Evidence-based implementation/conformance audit and defect register; not the normative accounting requirements specification.
+- **Status:** Active conformance register (source-audit baseline and issue links must be refreshed as implementation changes).
 - **Baseline Commit:** `631c85a4` (`main`, 2027-01-02)
 - **Umbrella Programme:** [#1337 — Audit IFRS Accounting Standards coverage and reconcile all implementation gaps](https://github.com/chrissherlock/entry/issues/1337)
 - **Related Specifications:** [Accounting Basis & Financial Reporting Specification](accounting-reporting-spec.md), [Monetary Precision Model](monetary-precision-model.md), [Cross-Module Accounting Posting Rules Register](accounting-posting-rules-register.md)
 
 ---
+
+> **Authority boundary:** This register records assessed implementation status, evidence and remediation ownership. It does not define or reduce the normative requirements of IFRS, AASB or Entry's domain specifications. A status of `OUT OF SCOPE` in this register is a scope decision requiring explicit normative authority; it is not, by itself, an approved product exclusion. The dated source commit below is the audit baseline, not a claim about the current `main` branch.
 
 ## 1. Blunt Conformance Verdict
 
