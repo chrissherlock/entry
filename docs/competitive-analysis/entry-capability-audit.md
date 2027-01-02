@@ -466,3 +466,63 @@ The specification links concrete remediation ownership to issues #1338–#1365 a
 **Competitive implication:** Entry has credible accounting-engineering foundations and useful domain workflows, but statutory-reporting breadth is materially behind the mature ERP suites being compared. For Australian SMEs, AASB 1060 Tier 2 GPFS is a particularly important capability gap. Until the relevant issues are implemented and verified, Entry must not claim IFRS/AASB compliance or present its financial reports as compliant GPFS.
 
 **Evidence caution:** the conformance specification itself pins its detailed defect inventory to `b679a123`. Its status and remediation list must be refreshed against current main and current issue states before any later claim that a specific defect remains live or has been fixed. This audit adopts its overall non-conformance warning, not an independent accounting opinion or certification.
+
+
+## 12. Live issue-to-capability reconciliation — 2 January 2027
+
+This section records a follow-up issue-state review after the source baseline above. It does not change the pinned source baseline or claim that tests were re-executed.
+
+### 12.1 Canonical reconciliation owner
+
+[#1330 — Reconcile every CPA capability-map gap against Entry module work](https://github.com/chrissherlock/entry/issues/1330) is the authoritative feature-by-feature reconciliation workstream. Its acceptance criteria require every partially implemented or unimplemented CPA-map row to map to an exact issue and granular AC, or to a documented out-of-scope/deferred decision. A module-level issue link alone is explicitly insufficient.
+
+The competitive crosswalk in this document is an input to #1330, not a replacement for its CPA row-level crosswalk. Exact CPA map row identifiers and granular AC links remain to be reconciled before any row can be declared fully covered.
+
+### 12.2 Current module lifecycle issue state
+
+The live issue-state check confirms:
+- **Closed:** #1033 Loans and #1036 Stock. Their closure evidence is recorded in the respective issues; do not reopen either merely because the competitor comparison identifies broader vendor functionality.
+- **Open:** #1029 Books, #1030 Payables, #1031 Receivables, #1032 Treasury, #1034 Leases, #1035 Payroll, #1037 Tax, #1038 Assets, #1039 Projects, #1040 Investments and #1329 Entry.Core.
+- **Open coordination:** #1330 remains open; its feature-to-AC coverage matrix has not been completed by the present review.
+
+The module issues provide relevant broad workstreams, but the exact AC-to-capability mapping has not yet been proven. In particular, an AC named “specification traceability” or “end-to-end acceptance” cannot be treated as a specific implementation owner for every capability in that module.
+
+### 12.3 Newly visible defect-level remediation owners
+
+A live issue review found a later set of defect issues that were not represented in the original audit's issue inventory. They must be included in the reconciliation rather than creating duplicates:
+
+| Issue | Capability / defect family | Scope indicated by issue | Reconciliation treatment |
+|---|---|---|---|
+| [#1391](https://github.com/chrissherlock/entry/issues/1391) | Shared fixed-point finance, currency minor units and timezone cut-offs | Shared runtime / cross-cutting | Existing defect owner; map to shared financial-math and period-control rows |
+| [#1392](https://github.com/chrissherlock/entry/issues/1392) | Default CoA collisions, account taxonomy and entity setup guards | Books | Existing defect owner; map to Books CoA, posting-role and entity-governance rows |
+| [#1393](https://github.com/chrissherlock/entry/issues/1393) | Financial statements, dimensional reporting, trial balance, period close and voiding | Books | Existing defect owner; map to Books reporting and close rows |
+| [#1394](https://github.com/chrissherlock/entry/issues/1394) | Bank reconciliation, recurring journals, bank rules and budgets | Books | Existing defect owner; map to Books and Treasury-adjacent cash-control rows |
+| [#1395](https://github.com/chrissherlock/entry/issues/1395) | Legacy operational-route quarantine, commercial IDOR and cents conversion | Cross-cutting / Books / commercial | Existing defect owner; map to Core security and commercial accounting rows |
+| [#1396](https://github.com/chrissherlock/entry/issues/1396) | Impaired asset disposal, depreciation, reversal locks and SoD | Assets / Books | Existing defect owner; map to fixed-asset lifecycle and accounting-control rows |
+| [#1397](https://github.com/chrissherlock/entry/issues/1397) | Payroll obligation reconciliation, leave, statutory calculation and SoD | Payroll | Existing defect owner; map to payroll calculation, posting and control rows |
+| [#1398](https://github.com/chrissherlock/entry/issues/1398) | Loan EIR/modification, rate reset, day-count, audit and covenant defects | Loans | Existing defect owner; map to loan servicing and financial-instrument rows |
+| [#1399](https://github.com/chrissherlock/entry/issues/1399) | Lease exemptions, CPI/sublease/advance, period-end and novated tax | Leases | Existing defect owner; map to lease accounting and Australian tax rows |
+| [#1400](https://github.com/chrissherlock/entry/issues/1400) | Projects PoC/WIP, Stock write-off, AP/AR GST and BAS defects | Cross-module | Existing defect owner; map each bounded defect to its source module capability row |
+| [#1401](https://github.com/chrissherlock/entry/issues/1401) | FX revaluation, JPY minor units, Treasury netting, Investments and consolidation | Cross-module | Existing defect owner; map each bounded defect to the relevant domain and Books rows |
+| [#1402](https://github.com/chrissherlock/entry/issues/1402) | Workbench contra-asset KPIs, false tie-out, Tax dropdowns and exports | UI / reporting | Existing defect owner; map to UX, Books reporting and Tax workflow rows |
+
+These issues are open and their evidence tables still show verification as pending. They are remediation owners, not proof that the defects have been fixed. They also do not replace the broader module lifecycle issues or the standard-specific issues #1338–#1365 and #1378–#1382.
+
+### 12.4 Structural issue-compliance finding
+
+There is a parentage/ownership reconciliation item to resolve before the crosswalk can be called fully compliant. The current bodies of #1391–#1402 identify #1337 as Parent, while #1330's mandatory rule says module-specific implementation issues must be child issues of their owning module issue (#1029–#1040), and Core/shared-platform issues must be children of #1329. Several defect issues also name module-specific Projects while retaining #1337 as Parent.
+
+This may reflect the separate IFRS remediation hierarchy, but it is not yet reconciled with the explicit parenting rule in #1330. Do not silently assume the two hierarchies are equivalent. The owning issues and actual GitHub parent relationships need to be reconciled, preserving #1337's standards traceability and each module's authoritative ownership. The project URL in an issue body is not evidence of actual Project membership.
+
+A further full-standard check found that #1391 does not currently expose a distinct completion/wrap-up section, despite otherwise having granular ACs and progress information. Its compliance should be corrected or explicitly reconciled before it is treated as a fully compliant remediation owner. This review did not modify issue bodies, parent links or Project membership.
+
+### 12.5 Remaining work before declaring the competitor gap register complete
+
+1. Import every CPA map row and stable row identifier into the #1330 crosswalk.
+2. Map each material SAP/NetSuite capability comparison to the relevant CPA row(s), Entry domain and exact granular issue AC.
+3. Inspect each proposed AC's bounded scope, dependency, verification and required-evidence clauses; do not infer coverage from its title.
+4. Reconcile the #1391–#1402 defect issues and #1338–#1365 / #1378–#1382 standards issues without duplication, including parentage and actual Project membership.
+5. Assign a reasoned native/integrate/partner/defer/exclude disposition to manufacturing, full CRM, commerce, HCM, travel/expense, advanced logistics, enterprise planning/analytics, AI and sustainability capabilities.
+6. Keep all unverified rows visible with a named evidence action; do not promote them based on issue closure or test inventory alone.
+
+**Current reconciliation conclusion:** the major capability areas have existing issue families, and many concrete defects now have dedicated remediation issues. However, the exact CPA/SAP/NetSuite feature-to-AC crosswalk remains incomplete. It would be inaccurate to say every partially implemented or absent capability is already covered by a full-standard issue and exact AC.
