@@ -24,7 +24,7 @@ Non-Markdown artefacts (for example JSON/YAML registries, schemas, workflow file
 The candidate set was generated from the recursive Git tree for commit `b2aea848b3662793c02395f1c115ec2dc0a8059e`, filtering blob paths ending in `.md`. Every row retains the Git blob SHA and byte size from that tree. Reproduce with:
 
 ```sh
-git --no-pager ls-tree -r --name-only b2aea848b3662793c02395f1c115ec2dc0a8059e | grep -E '\\.md$'
+git --no-pager ls-tree -r --name-only b2aea848b3662793c02395f1c115ec2dc0a8059e | awk 'substr($0, length($0)-2) == ".md"'
 ```
 
 Counts by top-level path group:
