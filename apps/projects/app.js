@@ -543,8 +543,90 @@ export function createProjectsApp({ express, dataDir, inMemory = false, resolveS
 
   router.post('/api/v1/projects/:id/bill-wip', authMw, (req, res) => {
     try {
-      const billing = createJobCostingService(getContext(req).projectsDb).billUnbilledWip({ projectId: req.params.id, ...(req.body ?? {}) });
-      res.json(billing);
+      const result = createJobCostingService(getContext(req).projectsDb).createBillingRequest({
+        ...(req.body ?? {}),
+        projectId: req.params.id,
+        ledgerId: typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : (req.body?.ledgerId ?? null),
+        entityId: req.identityContext?.tenantErpGuid || req.system?.erpGuid || req.body?.entityId || 'default',
+        idempotencyKey: req.headers['idempotency-key'] || req.body?.idempotencyKey || '',
+        actor: req.user,
+      });
+      res.status(result.idempotentReplay ? 200 : 202).json(result);
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.get('/api/v1/projects/:id/billing-requests', authMw, (req, res) => {
+    try {
+      res.json({
+        requests: createJobCostingService(getContext(req).projectsDb).listBillingRequests({
+          projectId: req.params.id,
+          status: req.query.status || '',
+        }),
+      });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/billing-requests/dispatch', authMw, outboxReleaseMw, async (req, res) => {
+    try {
+      const baseUrl = String(process.env.ENTRY_RECEIVABLES_BASE_URL || '').trim()
+        || `${resolveTrustedErpBooksBaseUrl(req)}/receivables`;
+      const authHeaders = {};
+      if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
+      if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
+      let ledgerId = null;
+      if (typeof getLedgerId === 'function') {
+        ledgerId = Number(getLedgerId(req));
+        if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+          return res.status(403).json({ error: 'An authorized ledger context is required for billing dispatch.', code: 'PROJECTS_BILLING_LEDGER_REQUIRED' });
+        }
+      }
+      const out = await createJobCostingService(getContext(req).projectsDb).dispatchBillingRequests({
+        receivablesBaseUrl: baseUrl,
+        moduleGuid: resolveModuleGuid(req, 'projects'),
+        tenantErpGuid: req.identityContext?.tenantErpGuid || req.system?.erpGuid || 'default',
+        authHeaders,
+        ...(typeof fetchImpl === 'function' ? { fetchImpl } : {}),
+        ledgerId,
+        limit: req.body?.limit || 25,
+      });
+      res.json(out);
+    } catch (err) {
+      if (err instanceof UntrustedServiceUrlError) {
+        return res.status(err.status).json({ error: { code: err.code, message: err.message } });
+      }
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/billing-requests/:id/credit-notes', authMw, (req, res) => {
+    try {
+      const result = createJobCostingService(getContext(req).projectsDb).createBillingCreditNote({
+        ...(req.body ?? {}),
+        billingRequestId: req.params.id,
+        entityId: req.identityContext?.tenantErpGuid || req.system?.erpGuid || req.body?.entityId || 'default',
+        idempotencyKey: req.headers['idempotency-key'] || req.body?.idempotencyKey || '',
+        actor: req.user,
+      });
+      res.status(result.idempotentReplay ? 200 : 202).json(result);
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/projects/:id/milestones', authMw, (req, res) => {
+    try {
+      const milestone = createJobCostingService(getContext(req).projectsDb).recordBillableMilestone({
+        ...(req.body ?? {}), projectId: req.params.id,
+      });
+      res.status(201).json({ milestone });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/milestones/:id/approve', authMw, (req, res) => {
+    try {
+      const milestone = createJobCostingService(getContext(req).projectsDb).approveBillableMilestone({
+        milestoneId: req.params.id,
+        approvedBy: req.user?.username || req.user?.id || 'system',
+      });
+      res.json({ milestone });
     } catch (err) { handleError(res, req, err); }
   });
 

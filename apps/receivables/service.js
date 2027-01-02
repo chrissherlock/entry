@@ -4,8 +4,13 @@
  * Operational state and its Books event are committed together. This service
  * never writes to Books tables and never accepts caller-supplied journal lines.
  */
+import crypto from 'node:crypto';
 import { dispatchSharedOutbox, attachOutboxProvenance } from '../../packages/shared-outbox/index.js';
 import { withTransaction, utcNowIso } from '../../packages/shared-runtime/index.js';
+import {
+  validateProjectBillingInvoiceRequestPayload,
+  validateProjectBillingCreditNoteRequestPayload,
+} from '../../src/models/shared/cross-module-contracts.js';
 
 export class ReceivablesError extends Error {
   constructor(message, status = 400, code = 'RECEIVABLES_ERROR', details = null) {
@@ -4050,6 +4055,182 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     });
   }
 
+  function canonicalProjectBillingHash(payload) {
+    const sortValue = (value) => {
+      if (Array.isArray(value)) return value.map(sortValue);
+      if (value && typeof value === 'object') {
+        return Object.fromEntries(Object.keys(value).sort().map((key) => [key, sortValue(value[key])]));
+      }
+      return value;
+    };
+    return crypto.createHash('sha256').update(JSON.stringify(sortValue(payload))).digest('hex');
+  }
+
+  function ingestProjectBillingRequest(rawPayload = {}, { booksMetadata = null, actor = '' } = {}) {
+    const eventType = String(rawPayload?.eventType || '');
+    const validation = eventType === 'PROJECT_BILLING_INVOICE_REQUESTED'
+      ? validateProjectBillingInvoiceRequestPayload(rawPayload)
+      : eventType === 'PROJECT_BILLING_CREDIT_NOTE_REQUESTED'
+        ? validateProjectBillingCreditNoteRequestPayload(rawPayload)
+        : { valid: false, errors: [`Unsupported project billing eventType "${eventType}".`] };
+    if (!validation.valid) {
+      throw new ReceivablesError(`Invalid project billing request: ${validation.errors.join(' ')}`, 422, 'PROJECT_BILLING_REQUEST_INVALID', { errors: validation.errors });
+    }
+    const ledger = Number(rawPayload.ledgerId);
+    const idempotencyKey = String(rawPayload.idempotencyKey).trim();
+    const requestKind = eventType === 'PROJECT_BILLING_INVOICE_REQUESTED' ? 'INVOICE' : 'CREDIT_NOTE';
+    const payloadHash = canonicalProjectBillingHash(rawPayload);
+    const existing = db.prepare(`
+      SELECT * FROM ar_project_billing_receipts
+      WHERE source_system = 'entry.projects' AND idempotency_key = ?
+    `).get(idempotencyKey);
+    if (existing) {
+      if (existing.payload_hash !== payloadHash) {
+        throw new ReceivablesError('Project billing request was already received with a different payload.', 409, 'PROJECT_BILLING_IDEMPOTENCY_CONFLICT');
+      }
+      let response = {};
+      try { response = JSON.parse(existing.response_json || '{}'); } catch { response = {}; }
+      return { ...response, idempotentReplay: true };
+    }
+    const sourceRequestId = Number(rawPayload.sourceRequestId);
+    const existingSource = db.prepare(`
+      SELECT * FROM ar_project_billing_receipts
+      WHERE source_system = 'entry.projects' AND source_request_id = ? AND request_kind = ?
+    `).get(sourceRequestId, requestKind);
+    if (existingSource) {
+      throw new ReceivablesError('Project billing source request identity was already received for another idempotency key.', 409, 'PROJECT_BILLING_SOURCE_REQUEST_CONFLICT');
+    }
+    return withTransaction(db, () => {
+      if (requestKind === 'INVOICE') {
+        if (!booksMetadata?.taxVersions || !booksMetadata?.functionalCurrency) {
+          throw new ReceivablesError('Published Books metadata is required to create a project billing invoice.', 503, 'BOOKS_METADATA_REQUIRED');
+        }
+        const taxVersions = booksMetadata.taxVersions;
+        let taxCents = 0;
+        const invoiceLines = rawPayload.lines.map((line, index) => {
+          const taxCode = String(line.taxCode).trim();
+          const snapshot = taxVersions[taxCode] ?? taxVersions[taxCode.toUpperCase()] ?? null;
+          if (!snapshot || !snapshot.isActive || !['both', 'sales'].includes(String(snapshot.appliesTo || '').toLowerCase())) {
+            throw new ReceivablesError(`Tax code "${taxCode}" is not valid for sales on ${rawPayload.issueDate}.`, 409, 'TAX_CODE_NOT_VALID_ON_DATE', { taxCode, effectiveDate: rawPayload.issueDate });
+          }
+          const rateBps = Number(snapshot.rateBps);
+          if (!Number.isSafeInteger(rateBps) || rateBps < 0 || rateBps > 10000) {
+            throw new ReceivablesError('Books returned an invalid tax-code version snapshot.', 503, 'TAX_CONFIGURATION_INVALID');
+          }
+          const lineTax = Number((BigInt(Number(line.amountCents)) * BigInt(rateBps) + 5000n) / 10000n);
+          taxCents += lineTax;
+          return {
+            lineNumber: index + 1,
+            sku: `${line.sourceType}-${line.sourceId}`.slice(0, 80),
+            description: `${line.sourceType} #${line.sourceId}: ${String(line.description).trim()}`.slice(0, 500),
+            quantityMilli: 1000,
+            unitPriceCents: Number(line.amountCents),
+            taxCode,
+          };
+        });
+        if (!Number.isSafeInteger(taxCents)) {
+          throw new ReceivablesError('Project billing tax exceeds the supported range.', 400, 'AMOUNT_OVERFLOW');
+        }
+        const invoiceResult = createInvoice({
+          ledgerId: ledger,
+          customerId: Number(rawPayload.customerId),
+          invoiceNumber: rawPayload.invoiceNumber,
+          issueDate: rawPayload.issueDate,
+          dueDate: rawPayload.dueDate || null,
+          poNumber: rawPayload.projectCode,
+          description: rawPayload.description || `Project ${rawPayload.projectCode} billing`,
+          lines: invoiceLines,
+          taxCents,
+          currency: rawPayload.currency,
+          entityId: rawPayload.entityId,
+          requestId: idempotencyKey,
+          actor: actor || 'entry.projects.billing',
+          booksMetadata,
+        });
+        const invoice = invoiceResult.invoice;
+        const ack = {
+          invoiceId: Number(invoice.id),
+          invoiceNumber: invoice.invoiceNumber,
+          invoiceType: 'INVOICE',
+          invoiceStatus: invoice.status,
+          postingStatus: invoice.postingStatus,
+          subtotalCents: Number(invoice.subtotalCents),
+          taxCents: Number(invoice.taxCents),
+          totalCents: Number(invoice.totalCents),
+          outboxStatus: invoiceResult.outboxStatus || 'pending',
+          idempotentReplay: false,
+        };
+        db.prepare(`
+          INSERT INTO ar_project_billing_receipts (
+            ledger_id, source_system, source_request_id, idempotency_key, request_kind,
+            payload_hash, receivables_document_id, receivables_document_number,
+            original_invoice_id, status, response_json, created_at, updated_at
+          ) VALUES (?, 'entry.projects', ?, ?, 'INVOICE', ?, ?, ?, NULL, 'ACKNOWLEDGED', ?, ?, ?)
+        `).run(
+          ledger, sourceRequestId, idempotencyKey, payloadHash,
+          ack.invoiceId, ack.invoiceNumber, JSON.stringify(ack), utcNowIso(), utcNowIso()
+        );
+        return ack;
+      }
+      const originalReceipt = db.prepare(`
+        SELECT * FROM ar_project_billing_receipts
+        WHERE ledger_id = ? AND source_system = 'entry.projects'
+          AND source_request_id = ? AND request_kind = 'INVOICE' AND status = 'ACKNOWLEDGED'
+      `).get(ledger, Number(rawPayload.originalSourceRequestId));
+      if (!originalReceipt) {
+        throw new ReceivablesError('Original project billing invoice receipt was not found.', 404, 'PROJECT_BILLING_ORIGINAL_NOT_FOUND');
+      }
+      if (Number(originalReceipt.receivables_document_id) !== Number(rawPayload.originalReceivablesInvoiceId)) {
+        throw new ReceivablesError('Original Receivables invoice identity does not match the project billing receipt.', 409, 'PROJECT_BILLING_ORIGINAL_MISMATCH');
+      }
+      const creditSource = getCreditMemoSource(ledger, Number(rawPayload.originalReceivablesInvoiceId));
+      const creditLines = creditSource.lines.filter((line) => line.remainingCents > 0)
+        .map((line) => ({ originalLineId: Number(line.id), amountCents: Number(line.remainingCents) }));
+      if (creditLines.length === 0) {
+        throw new ReceivablesError('Original invoice has no remaining balance available to credit.', 409, 'PROJECT_BILLING_INVOICE_NOT_CREDITABLE');
+      }
+      const createdMemo = createCreditMemo({
+        ledgerId: ledger,
+        invoiceId: Number(rawPayload.originalReceivablesInvoiceId),
+        creditMemoNumber: rawPayload.creditMemoNumber,
+        memoDate: rawPayload.memoDate,
+        reason: rawPayload.reason,
+        lines: creditLines,
+        entityId: rawPayload.entityId,
+        requestId: idempotencyKey,
+        actor: 'entry.projects.billing',
+      });
+      const memoId = Number(createdMemo.creditMemo.id);
+      const approvedMemo = approveCreditMemo(ledger, memoId, 'receivables.project-billing-checker');
+      const ack = {
+        invoiceId: Number(rawPayload.originalReceivablesInvoiceId),
+        creditMemoId: memoId,
+        creditMemoNumber: approvedMemo.invoice_number,
+        invoiceType: 'CREDIT_MEMO',
+        approvalStatus: approvedMemo.approval_status || 'APPROVED',
+        invoiceStatus: approvedMemo.status,
+        postingStatus: approvedMemo.posting_status,
+        subtotalCents: Number(approvedMemo.subtotal_cents),
+        taxCents: Number(approvedMemo.tax_cents),
+        totalCents: Number(approvedMemo.total_cents),
+        outboxStatus: 'pending',
+        idempotentReplay: false,
+      };
+      db.prepare(`
+        INSERT INTO ar_project_billing_receipts (
+          ledger_id, source_system, source_request_id, idempotency_key, request_kind,
+          payload_hash, receivables_document_id, receivables_document_number,
+          original_invoice_id, status, response_json, created_at, updated_at
+        ) VALUES (?, 'entry.projects', ?, ?, 'CREDIT_NOTE', ?, ?, ?, ?, 'ACKNOWLEDGED', ?, ?, ?)
+      `).run(
+        ledger, sourceRequestId, idempotencyKey, payloadHash,
+        memoId, ack.creditMemoNumber, Number(rawPayload.originalReceivablesInvoiceId),
+        JSON.stringify(ack), utcNowIso(), utcNowIso()
+      );
+      return ack;
+    });
+  }
+
   async function dispatchReceivablesOutbox({
     erpBooksBaseUrl, authHeaders = {}, moduleGuid = null, ledgerId = null,
     fetchImpl = globalThis.fetch, limit = 25, requestTracing = null, traceContext = null,
@@ -4336,6 +4517,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     applyReceipt,
     reverseReceiptApplication,
     reverseReceipt,
+    ingestProjectBillingRequest,
     getReceivablesMetrics,
     createDunningSchedule,
     listDunningSchedules,

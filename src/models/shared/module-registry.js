@@ -355,7 +355,7 @@ const MODULE_GOVERNANCE = Object.freeze({
     capabilityCompleteness: Object.freeze({
       status: 'implemented',
       source: 'docs/specs/accounting-posting-rules-register.md',
-      scope: 'Customer credit and hierarchies, invoices and tax-provenance adjustments, receipts and reversal/reapplication, dunning and communications, disputes, statements, payment plans, write-offs/provisions, aging and DSO/CEI/BQI/collection metrics, action-level route authority, and published authenticated Books metadata APIs. Projects billing hand-off remains #1117; FX remains #126; external email provider transport remains extension work.',
+      scope: 'Customer credit and hierarchies, invoices and tax-provenance adjustments, receipts and reversal/reapplication, dunning and communications, disputes, statements, payment plans, write-offs/provisions, aging and DSO/CEI/BQI/collection metrics, action-level route authority, published authenticated Books metadata APIs, and signed Projects billing invoice/credit-note receiver. FX remains #126; external email provider transport remains extension work.',
     }),
     verification: Object.freeze({
       status: 'verified',
@@ -609,7 +609,7 @@ const MODULE_GOVERNANCE = Object.freeze({
     capabilityCompleteness: Object.freeze({
       status: 'implemented',
       source: 'docs/specs/accounting-posting-rules-register.md',
-      scope: 'Project/WBS job costing, CapEx gates, source-linked cost/WIP/PoC Books posting and approved CIP commissioning to Assets; billable-WIP invoicing to Receivables remains with #1117.',
+      scope: 'Project/WBS job costing, CapEx gates, source-linked cost/WIP/PoC Books posting, approved CIP commissioning to Assets, and signed billable-WIP invoicing/credit-note/reissue hand-off to Receivables.',
     }),
     verification: Object.freeze({
       status: 'verified',
