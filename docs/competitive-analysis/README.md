@@ -11,12 +11,16 @@ This section provides a consistent, evidence-based way to understand Entry's com
 
 It is not a commitment to reproduce every feature offered by another vendor. Competitor breadth, product packaging, deployment model, target market and ecosystem strategy differ materially. A capability may be best addressed by native Entry functionality, a supported integration, a partner product, or an explicit out-of-scope decision.
 
+## Entry implementation baseline
+
+- [Entry source-backed capability audit](entry-capability-audit.md) — canonical module inventory, source-backed workflows, representative tests, known limitations, cross-module evidence and existing issue ownership. This is the shared Entry evidence baseline for every competitor assessment.
+
 ## Assessments
 
 - [SAP Business Suite](sap.md) — broad enterprise application portfolio, including Cloud ERP, finance, spend management, supply chain, HCM, customer experience, data, platform, AI and industry solutions.
 - [Oracle NetSuite](oracle-netsuite.md) — unified cloud business-management suite spanning ERP/financials, global business management, CRM, commerce, professional services automation, inventory, procurement, supply chain and analytics.
 
-Each assessment is a dated snapshot. Vendor portfolios, packaging, editions, regional availability and product names change; every review must identify its assessment date and source set.
+Each assessment is a dated snapshot. All competitor assessments must use the shared [Entry source-backed capability audit](entry-capability-audit.md) rather than repeating or inventing Entry implementation claims. Vendor portfolios, packaging, editions, regional availability and product names change; every review must identify its assessment date and source set.
 
 ## Comparison method
 
