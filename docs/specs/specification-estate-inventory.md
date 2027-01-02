@@ -451,7 +451,7 @@ These JavaScript files are not treated as ordinary implementation files for inve
 | `src/models/shared/producer-module-identity.js` | Producer Module Identity *(source contract candidate)* | Source-controlled registry / schema / policy contract | Shared platform / module authority to confirm | Not yet verified | Candidate — explicitly named registry, schema, identity, permission, SoD or cross-module contract source; content review required. | `56880c410c478791aabbe8ee1b90fad0548d4222` | 4332 | Source-controlled contract | Unassigned | Not yet extracted | Not yet extracted | Not yet extracted | Not yet assessed | Unassigned |
 | `src/models/shared/schema-timing.js` | Schema Timing *(source contract candidate)* | Source-controlled registry / schema / policy contract | Shared platform / module authority to confirm | Not yet verified | Candidate — explicitly named registry, schema, identity, permission, SoD or cross-module contract source; content review required. | `9506480127de1b3067ec3dcb7fd880a9c7c8961e` | 1137 | Source-controlled contract | Unassigned | Not yet extracted | Not yet extracted | Not yet extracted | Not yet assessed | Unassigned |
 
-**Source-code contract candidates:** 27. **Combined Markdown, non-Markdown and selected source contract candidates:** 356. Counts are discovery candidates, not the final number of normative specifications.
+**Source-code contract candidates:** 27. **Combined Markdown, non-Markdown and selected source contract candidates before the additional UX DSL/PDF/screenshot sweep:** 356. Counts are discovery candidates, not the final number of normative specifications.
 
 
 ## 8. ADR index sub-inventory
@@ -516,9 +516,10 @@ The baseline tree and inventory were reconciled programmatically after de-duplic
 | Markdown files | 286 | 286 | Exact match |
 | Non-Markdown documentation / visual / machine-readable files selected by the documented filter | 43 | 43 | Exact match |
 | Selected source-controlled registries, schemas and policy contracts | 27 | 27 | Exact match |
-| **Total** | **356** | **356** | **Exact match, no duplicate paths** |
+| Additional UX DSL, PDF and screenshot artefacts | 34 | 34 | Exact match |
+| **Total** | **390** | **390** | **Exact match, no duplicate paths** |
 
-The inventory contains each selected baseline path exactly once. No selected path is missing and no extra file path was introduced. Directory-group summary rows are not candidate files. The source-code selection is intentionally limited to the named registry/schema/policy path patterns and does not claim to enumerate every JavaScript file with embedded domain behaviour.
+The inventory contains each selected baseline path exactly once. No selected path is missing and no extra file path was introduced. Directory-group summary rows are not candidate files. The source-code selection is intentionally limited to the named registry/schema/policy path patterns and does not claim to enumerate every JavaScript file with embedded domain behaviour. The additional UX DSL, PDF and screenshot selection is similarly path-filtered; screenshots are supporting evidence, not presumed normative requirements.
 
 The ADR sub-inventory separately reconciles 43 ADR files to 43 index entries. The index contains 41 distinct ADR identifiers because ADR-0028 and ADR-0029 are each duplicated. Status/decision mismatches are recorded in F-1432-009 and assigned to #1445. Identifier uniqueness is assigned to #1442.
 
