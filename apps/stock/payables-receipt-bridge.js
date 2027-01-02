@@ -14,6 +14,7 @@ import {
   signCrossModuleEnvelope,
   signModuleDispatchHeader,
 } from '../../packages/shared-config/index.js';
+import { getCurrentTraceContext } from '../../packages/shared-runtime/index.js';
 import {
   PAYABLES_STOCK_RECEIPT_CONTRACT_VERSION,
   validateStockGoodsReceiptConfirmation,
@@ -144,12 +145,14 @@ export async function dispatchStockPayablesReceiptOutbox(
     fetchImpl = globalThis.fetch,
     limit = 25,
     maxAttempts = 5,
+    traceContext = null,
   } = {}
 ) {
   const cleanOrigin = assertTrustedServiceUrl(payablesBaseUrl, { allowLoopback: true });
   const parsedPath = new URL(String(payablesBaseUrl).trim()).pathname.replace(/\/+$/, '');
   const endpoint = `${cleanOrigin}${parsedPath}/api/v1/internal/stock-receipt-confirmations`;
 
+  const dispatchTrace = getCurrentTraceContext() || (traceContext?.traceId ? traceContext : null);
   const rows = stockDb
     .prepare(`
       SELECT id, idempotency_key AS idempotencyKey, ledger_id AS ledgerId,
@@ -192,6 +195,7 @@ export async function dispatchStockPayablesReceiptOutbox(
           'Content-Type': 'application/json',
           'X-Requested-With': 'fetch',
           'Idempotency-Key': row.idempotencyKey,
+          ...(dispatchTrace?.traceId ? { 'X-Trace-Id': dispatchTrace.traceId } : {}),
           'X-Entry-Module-Auth': hmacHeader,
           [CROSS_MODULE_ENVELOPE_HEADER]: securityEnvelope,
           ...(cleanGuid ? { 'X-Module-Guid': cleanGuid } : {}),
