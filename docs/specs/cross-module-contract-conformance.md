@@ -610,16 +610,16 @@ Publication does not alter producer code, Posting Rules, accounting treatment, d
 
 ## 12. Canonical immutable Books event-schema registry — AC-02
 
-The canonical aggregate is `src/models/shared/books-ledger-event-schema-registry.js`. It composes the five immutable domain artifacts and exposes an exact `(eventType, eventVersion)` pair-keyed registry. Its integrity validator verifies all 68 supported v1 pairs, global contract/schema ID uniqueness, schema `$id` parity, canonical SHA-256 digests, artifact paths, immutable registration/schema objects, lifecycle and implementation status, owner/receiver metadata, and producer evidence. The interaction traceability registry now references these same records rather than synthesising payload schemas through the generic builder.
+The canonical aggregate is `src/models/shared/books-ledger-event-schema-registry.js`. It composes the five immutable domain artifacts and exposes an exact `(eventType, eventVersion)` pair-keyed registry. Its integrity validator verifies all 74 exact event/version pairs, global contract/schema ID uniqueness, schema `$id` parity, canonical SHA-256 digests, artifact paths, immutable registration/schema objects, lifecycle and implementation status, owner/receiver metadata, and producer evidence. The interaction traceability registry now references these same records rather than synthesising payload schemas through the generic builder.
 
 | Domain artifact | Registrations |
 |---|---:|
 | Leasing | 20 |
-| Treasury and Loans | 15 |
+| Treasury and Loans | 16 |
 | Payables and Receivables | 10 |
 | Stock | 8 |
-| Payroll, Projects, Investments, Assets and operational | 15 |
-| **Total** | **68** |
+| Payroll, Projects, Investments, Assets and operational | 16 |
+| **Total** | **74** |
 
 All five domain artifact suites and the aggregate registry suite are required evidence for AC-02 publication. AC-03.1 imports the aggregate registry through the canonical validator and uses exact ACTIVE pair lookup in `processLedgerEvent()` before inbox/journal mutation.
 
@@ -632,10 +632,10 @@ The Books service preserves the exact event name received at its boundary before
 Evidence:
 - `test/contracts/events/runtime-schema-enforcement.test.js`: every supported event name resolves to v1; unregistered custom, case-variant, whitespace-variant and unsupported-version pairs return no schema; a synthetic ACTIVE custom registration proves producer ownership resolves only for the exact event/version and matching producer module; service rejection persists the rejection audit and leaves inbox/journal empty.
 - `test/integration/books/ledger-event-idempotency-tracing.test.js`: real HTTP receiver rejects unregistered custom and non-canonical event names with `400 EVENT_SCHEMA_VALIDATION_FAILED`, records durable rejections and leaves inbox/journal empty.
-- `test/contracts/events/books-ledger-event-schema-registry.test.js` and the five domain artifact suites continue to verify the immutable 68-pair registry and artifact integrity.
+- `test/contracts/events/books-ledger-event-schema-registry.test.js` and the five domain artifact suites continue to verify the immutable 74-pair registry and artifact integrity.
 - `test/contracts/events/interaction-contract-registry.test.js` verifies the interaction catalogue advertises the enforced exact-pair receiver behaviour.
 
-This gate does not change event payload semantics, producer behaviour, Posting Rule matching, the supported v1-only policy, security-envelope versioning or Books accounting treatment. AC-04 owns the broader API/OpenAPI/catalogue reconciliation.
+This gate does not change event payload semantics, producer behaviour, Posting Rule matching, the versioned event policy, security-envelope versioning or Books accounting treatment. AC-04 owns the broader API/OpenAPI/catalogue reconciliation.
 
 ## Projects-to-Books cost/WIP business contract — #1181 AC-02
 
@@ -688,3 +688,17 @@ Books tie-out responses include `SCOPE_MISMATCH`, `STALE_DATA` and `SUBLEDGER_UN
 | AC-05 | Module registry assessment records Stock and Loan as implemented/verified from closed issue evidence. Remaining partial/unverified statuses map to open module issues. Control-role catalogue explicitly excludes Stock, Investments, Projects, Assets and Tax candidates. |
 | AC-06 | Posting-rules register and this conformance record carry exact evidence and corrected schema counts. Canonical module registry updated only for evidenced Stock and Loan status. |
 | AC-07 | Residual gaps map uniquely to #1114, #1117, #1116, #1349, #1039, #1040 and #1037. No duplicate gap issue was created. |
+
+## #1041 cross-module posting and reconciliation assurance verification — 2027-01-02
+
+**Verification run:** `node --test` across the named Books, cross-module, contract, posting-rules, idempotency, correction and reconciliation suites passed **63 / 63 tests** on commit `cd11cd4b73321a43b2986411c06098cd9c302664` plus the merged #1368/#1370 baseline. No source code changed in this verification pass.
+
+| Gate | Disposition | Executed evidence and residual owners |
+|---|---|---|
+| AC-01 Contract inventory | VERIFIED | Canonical interaction catalogue (#1109 closed), posting-rules register and schema registry (#1045 closed, PR #1370) inventory all 72 supported event types and 74 exact registrations across module boundaries. |
+| AC-02 Delivery integrity | VERIFIED | `outbox-webhooks.test.js` verifies transactional persistence, HMAC signatures, retries, dead-letter and replay. `ledger-event-idempotency-replay.test.js`, `ledger-event-idempotency-tracing.test.js`, `ledger-event-provenance.test.js`, `cross-module-provenance-e2e.test.js`, `books-outbox-dispatch-authority-conformance.test.js` and `governance-audit-outbox.test.js` verify inbox replay/conflict, provenance, dispatch authority and observability. Residual hardening remains owned by #1122 (webhook egress), #1129 (trace propagation), #1137 (action route authority), #1257 (messaging ADR) and #1206/#1207/#1208 (naming and command/event versioning). |
+| AC-03 Accounting semantics | VERIFIED | `accounting-correctness-suite.test.js`, `posting-rules-engine.test.js`, `leasing-books-posting-contract-e2e.test.js`, `projects-books-ac03-production-boundary.test.js`, `loan-books-posting-contract.test.js`, `wave3-assets-stock-lifecycle.test.js`, `investments-posting.test.js` and `payables-treasury-production-handoff.test.js` verify account roles, effective dates, source-linked amounts, balanced journals, period controls and rounding for implemented Books contracts. Future module-to-module handoffs remain with #1113, #1114, #1115, #1116 and #1117. |
+| AC-04 Corrections and reversals | VERIFIED | `ledger-event-idempotency-replay.test.js`, `period-lock-reversal-commands.test.js`, `stock-cost-revaluation-compensation.test.js`, Projects correction-linkage tests and Loan replay/conflict tests verify correction, reversal, replay and failure-atomic behavior without duplicate or orphan postings. |
+| AC-05 Subledger reconciliation | VERIFIED | Closed #1119 completed Books subledger bridge coverage; closed #1125 and #1126 corrected Payables and Investments scope semantics. `control-balance-tieout-bridge.test.js`, `projects-books-control-balance-reconciliation.test.js`, `receivables-books-reconciliation-tenant.test.js` and `tieout-and-investments-accounting.test.js` pass. |
+| AC-06 Evidence and register reconciliation | VERIFIED | Closed #1045 (PR #1370, merge `bd85ffba`) reconciled the module registry, posting-rules register, conformance record and interaction catalogue. This section records the final #1041 assurance evidence. |
+| AC-07 End-to-end assurance | VERIFIED | `layer2-treasury-loan-lease-integration.test.js`, `layer3-commercial-payroll-stock-tax-integration.test.js`, `layer4-projects-investments-assets-integration.test.js`, `payables-assets-capital-purchase.test.js`, `payables-treasury-production-handoff.test.js` and the module posting/reconciliation suites verify representative end-to-end document, subledger, journal and control-account paths. Residual unimplemented handoffs remain owned by #1113–#1117 and #1124/#1127. |
