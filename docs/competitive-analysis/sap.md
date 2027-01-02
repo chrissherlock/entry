@@ -181,7 +181,7 @@ The current-main refresh adds module-owned action-authority policy files and rou
 
 ### Financial reporting standards and statutory compliance
 
-A critical qualification applies to the Books comparison. Entry's own [IFRS & AASB Conformance Specification](../specs/ifrs-and-aasb-conformance.md), under [#1337](https://github.com/chrissherlock/entry/issues/1337), explicitly states that Entry is **not currently conformant with IFRS or AASB** at its declared `631c85a4` baseline. It records 0 standards complete, 17 partial, 23 non-conformant and 14+ requiring scope decisions.
+A critical qualification applies to the Books comparison. Entry's own [IFRS & AASB Conformance Register](../specs/ifrs-and-aasb-conformance.md), under [#1337](https://github.com/chrissherlock/entry/issues/1337), explicitly states that Entry is **not currently conformant with IFRS or AASB** at its declared `631c85a4` baseline. It records 0 standards complete, 17 partial, 23 non-conformant and 14+ requiring scope decisions.
 
 This materially limits any claim of parity with SAP Finance for statutory reporting, consolidation, financial statement presentation and disclosure. In particular, Entry's Australian AASB 1060 Tier 2 Simplified Disclosure capability is classified as non-conformant; this is a major gap for an Australian SME proposition. Relevant remediation is already owned by #1337 and its children, including #1338–#1365 and #1378–#1382. Do not create duplicate standards issues from this competitor assessment.
 
