@@ -239,7 +239,7 @@ export const CAPABILITY_REGISTRY = Object.freeze({
   'payables:batch:lookup': node('payables:batch:lookup', { kind: 'lookup', controlRole: 'observer', backendOnly: true }),
   'payables:batch:read': node('payables:batch:read', { kind: 'read', controlRole: 'observer', uiSlots: ['payables.tab.batches'] }),
   'payables:batch:draft': node('payables:batch:draft', { kind: 'write', controlRole: 'maker', uiSlots: ['payables.action.draft_batch'] }),
-  'payables:batch:release': node('payables:batch:release', { kind: 'approve', controlRole: 'releaser', uiSlots: ['payables.action.release_batch'] }),
+  'payables:batch:release': node('payables:batch:release', { kind: 'approve', controlRole: 'checker', uiSlots: ['payables.action.release_batch'] }),
   // Books outbox delivery release is separate from payment-batch release authority.
   'payables:outbox:lookup': node('payables:outbox:lookup', { kind: 'lookup', controlRole: 'observer', backendOnly: true }),
   'payables:outbox:read': node('payables:outbox:read', { kind: 'read', controlRole: 'observer', backendOnly: true }),
