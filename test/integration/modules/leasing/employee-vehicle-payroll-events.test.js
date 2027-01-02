@@ -9,6 +9,7 @@ import { openTreasuryDatabase } from '../../../../apps/treasury/db.js';
 import { createTreasuryService } from '../../../../apps/treasury/service.js';
 import { dispatchTreasuryRemittanceOutbox } from '../../../../apps/treasury/remittance-outbox-dispatcher.js';
 import { dispatchTreasuryOutbox } from '../../../../apps/treasury/outbox-dispatcher.js';
+import { createRequestTracing } from '../../../../src/middleware/request-tracing.js';
 
 test('signed Payroll deduction acknowledgements are immutable, scoped and never create pool or Books movements', async () => {
   const priorSecret = process.env.ENTRY_INTERNAL_DISPATCH_SECRET;
@@ -189,9 +190,17 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
         return response;
       };
       const fixedNow = Date.parse('2026-12-16T00:00:00.000Z');
+      let payrollTraceHeader = null;
+      const capturePayrollFetch = async (url, options) => {
+        payrollTraceHeader = options?.headers?.['x-trace-id'] || null;
+        return forwardToStandaloneLeasing(url, options);
+      };
       const firstDelivery = await dispatchPayrollAcknowledgementOutbox(payrollDb, {
-        leasingBaseUrl: base, now: fixedNow, fetchImpl: forwardToStandaloneLeasing,
+        leasingBaseUrl: base, now: fixedNow, fetchImpl: capturePayrollFetch,
+        requestTracing: createRequestTracing(),
+        traceContext: { traceId: 'a'.repeat(32), tenantSlug: 'default', module: 'entry.pay' },
       });
+      assert.equal(payrollTraceHeader, 'a'.repeat(32));
       assert.equal(firstDelivery.failed, 1);
       assert.equal(payrollDb.prepare('SELECT status FROM payroll_acknowledgement_outbox').get().status, 'failed');
 
@@ -365,11 +374,19 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
           }
           return response;
         };
+        let remittanceTraceHeader = null;
+        const captureRemittanceFetch = async (url, options) => {
+          remittanceTraceHeader = options?.headers?.['x-trace-id'] || null;
+          return loseFirstResponse(url, options);
+        };
         const firstRemittanceDelivery = await dispatchTreasuryRemittanceOutbox(treasuryDb, {
           leasingBaseUrl: base,
           nowProvider: () => new Date('2026-12-18T12:00:00.000Z'),
-          fetchImpl: loseFirstResponse,
+          fetchImpl: captureRemittanceFetch,
+          requestTracing: createRequestTracing(),
+          traceContext: { traceId: 'b'.repeat(32), tenantSlug: 'default', module: 'entry.treasury' },
         });
+        assert.equal(remittanceTraceHeader, 'b'.repeat(32));
         assert.equal(firstRemittanceDelivery.failed, 1);
         assert.equal(treasuryDb.prepare('SELECT status FROM treasury_remittance_outbox').get().status, 'failed');
 

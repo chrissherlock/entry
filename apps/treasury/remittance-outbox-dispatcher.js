@@ -28,7 +28,7 @@ export function createTreasuryRemittanceDeliveryAdapter({ leasingBaseUrl, module
     name: 'treasury-to-leasing-provider-remittance',
     requiresAccountingContext: true,
     maxErrorLength: 1000,
-    async deliver({ event, rawPayloadJson, fetchImpl, requestId, idempotencyKey, signal }) {
+    async deliver({ event, rawPayloadJson, fetchImpl, requestId, idempotencyKey, signal, traceContext }) {
       let envelope;
       try { envelope = JSON.parse(rawPayloadJson); }
       catch {
@@ -70,6 +70,7 @@ export function createTreasuryRemittanceDeliveryAdapter({ leasingBaseUrl, module
           'x-ledger-id': String(event.ledger_id),
           'x-module-guid': String(moduleGuid || ''),
           'x-request-id': requestId,
+          ...(traceContext?.traceId ? { 'x-trace-id': traceContext.traceId } : {}),
           'x-entry-module-auth': signModuleDispatchHeader({
             moduleKey: 'entry.treasury', moduleGuid: String(moduleGuid || ''), idempotencyKey: signatureKey,
           }),
@@ -175,6 +176,8 @@ export async function dispatchTreasuryRemittanceOutbox(db, {
   leaseTtlSeconds = 60,
   requestTimeoutMs = 15000,
   nowProvider = () => new Date(),
+  requestTracing = null,
+  traceContext = null,
 } = {}) {
   const result = await dispatchSharedOutbox(db, {
     tableName: 'treasury_remittance_outbox',
@@ -188,6 +191,8 @@ export async function dispatchTreasuryRemittanceOutbox(db, {
     leaseTtlSeconds,
     requestTimeoutMs,
     nowProvider,
+    requestTracing,
+    traceContext,
     deliveryAdapter: createTreasuryRemittanceDeliveryAdapter({ leasingBaseUrl, moduleGuid }),
     persistenceAdapter: createTreasuryRemittancePersistenceAdapter(db),
     retryPolicy: {
