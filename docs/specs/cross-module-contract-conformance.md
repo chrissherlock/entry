@@ -126,12 +126,12 @@ Historical runtime classification (before #1269 AC-03.1): the builder had dedica
 | `TREASURY_INTEREST_EARNED` | apps/treasury/service.js · treasury_events_outbox | IMPLEMENTED | — | immutable v1 artifact — exact-pair runtime selection enforced |
 | `TREASURY_DEPOSIT_PLACED` | — (handler/vocabulary only) | DECLARED_ONLY | #1133 | immutable v1 artifact — exact-pair runtime selection enforced |
 | `TREASURY_DEPOSIT_MATURED` | — (handler/vocabulary only) | DECLARED_ONLY | #1133 | immutable v1 artifact — exact-pair runtime selection enforced |
-| `LOAN_OPENING_RECORDED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — exact-pair runtime selection enforced |
-| `LOAN_INTEREST_ACCRUED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — exact-pair runtime selection enforced |
-| `LOAN_REPAYMENT_POSTED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — exact-pair runtime selection enforced |
-| `LOAN_INTEREST_ADJUSTED` | — (handler/vocabulary only) | DECLARED_ONLY | #1112 | immutable v1 artifact — exact-pair runtime selection enforced |
-| `LOAN_LIABILITY_RECLASSIFIED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — exact-pair runtime selection enforced |
-| `LOAN_MODIFIED_OR_EXTINGUISHED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LOAN_OPENING_RECORDED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1033 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LOAN_INTEREST_ACCRUED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1033 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LOAN_REPAYMENT_POSTED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1033 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LOAN_INTEREST_ADJUSTED` | — (handler/vocabulary only) | DECLARED_ONLY | #1033 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LOAN_LIABILITY_RECLASSIFIED` | apps/loans/corporate-debt-service.js · loan_events_outbox | IMPLEMENTED | — | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LOAN_MODIFIED_OR_EXTINGUISHED` | apps/loans/corporate-debt-service.js · loan_events_outbox | IMPLEMENTED | — | immutable v1/v2/v3 artifacts — exact-pair runtime selection enforced |
 | `PAYABLES_INVOICE_POSTED` | apps/payables/service.js · payables_events_outbox | IMPLEMENTED | — | immutable v1 schema |
 | `PAYABLES_PAYMENT_DISPATCHED` | — (handler/vocabulary only) | DECLARED_ONLY | #1030 | immutable v1 schema |
 | `AR_INVOICE_POSTED` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | immutable v1 schema |
@@ -295,9 +295,9 @@ Issue #1275 publishes fifteen explicit `(eventType, eventVersion: 1)` schema reg
 - `LOAN_OPENING_RECORDED` is the tranche drawdown payload: facility/tranche identity, tranche code, principal amount, establishment fee and original EIR.
 - `LOAN_INTEREST_ACCRUED` currently represents the verified undrawn commitment-fee accrual producer. `amountCents` is that fee; `days` and `undrawnLimitCents` are explicit facts, not a general interest schedule.
 - `LOAN_REPAYMENT_POSTED` carries total cash plus its principal/interest split.
-- `LOAN_LIABILITY_RECLASSIFIED` carries reporting dates, carrying/current/non-current totals, covenant-breach count and the existing two role/side/amount `journalLinesSpec[]` descriptors. Those descriptors remain producer facts, not Books journal authority; this issue does not redesign the event.
-- `LOAN_MODIFIED_OR_EXTINGUISHED` preserves tranche, modification type, substantial-modification result, PV delta, P&L gain/loss, break cost and fee write-off facts.
-- `LOAN_INTEREST_ADJUSTED` has no verified producer and remains `DECLARED_ONLY` with an empty producer list and no invented required payload fields; follow-up #1112 owns the outstanding producer/contract decision.
+- `LOAN_LIABILITY_RECLASSIFIED` carries reporting dates, carrying/current/non-current totals, covenant-breach count and the existing two role/side/amount `journalLinesSpec[]` descriptors. Those descriptors remain producer facts, not Books journal authority; Books derives the journal from totals and canonical borrowing roles.
+- `LOAN_MODIFIED_OR_EXTINGUISHED` uses immutable v3 maturity-split business facts with current and non-current derecognition/recognition amounts, settlement consideration and P&L gain/loss. v2 remains legacy compatibility; v1 is rejected.
+- `LOAN_INTEREST_ADJUSTED` has no verified producer and remains `DECLARED_ONLY` with an empty producer list. #1112 confirmed the handler-only classification; broader Loan lifecycle tracking remains under #1033.
 
 The three producerless declarations do not imply producer implementation or activation. Artifact publication does not alter producer behaviour, posting rules, accounting treatment, event vocabulary or live runtime validation.
 ### 2.2 Approved independent versioning model (#1265 AC-02)

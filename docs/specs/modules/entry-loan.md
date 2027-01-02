@@ -461,7 +461,7 @@ The Books receiver's immutable v1 payload artifacts for Loans are published in `
 | `LOAN_INTEREST_ACCRUED` | PARTIAL | Current undrawn commitment-fee facts: facility, fee, days and undrawn limit |
 | `LOAN_REPAYMENT_POSTED` | PARTIAL | Total amount with principal/interest split |
 | `LOAN_INTEREST_ADJUSTED` | DECLARED_ONLY | No verified producer; receiver-observed open-object boundary only |
-| `LOAN_LIABILITY_RECLASSIFIED` | PARTIAL | Reclassification totals and existing `journalLinesSpec[]` descriptors (producer facts, not journal authority) |
+| `LOAN_LIABILITY_RECLASSIFIED` | IMPLEMENTED | Reclassification totals and existing `journalLinesSpec[]` descriptors (producer facts, not journal authority) |
 | `LOAN_MODIFIED_OR_EXTINGUISHED` | IMPLEMENTED | Tranche modification/extinguishment and maturity-split valuation facts |
 
 ## Loan accounting event contract (#1112)
