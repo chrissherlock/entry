@@ -134,4 +134,15 @@ test('#248 AC-01 & AC-02: ordinary operator, viewer, ungranted user, cross-scope
   assert.equal(replayed.statusCode, 200);
   assert.equal(replayed.body.outboxEvent.idempotentReplay, true);
   assert.equal(replayed.body.outboxEvent.outboxEventId, created.body.outboxEvent.outboxEventId);
+
+  // 10. Recovery-list route projects stored outbox rows through the shared helper
+  const recoveryList = await invokeRoute(router, 'GET', '/api/v1/outbox', {
+    ...ownerBase,
+    query: {},
+  });
+  assert.equal(recoveryList.statusCode, 200);
+  assert.equal(Array.isArray(recoveryList.body.events), true);
+  assert.equal(recoveryList.body.events.length, 1);
+  assert.equal(recoveryList.body.events[0].eventType, 'LOAN_REPAYMENT_POSTED');
+  assert.equal(recoveryList.body.events[0].sourceOutboxId, created.body.outboxEvent.outboxEventId);
 });
