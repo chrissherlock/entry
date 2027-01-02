@@ -46,6 +46,14 @@ const producerPayloads = {
     sourceProjectId: 12, sourceCostVersion: 91, sourceCostHash: 'a'.repeat(64),
     sourceCostEntryIds: [91], wbsElementIds: [44],
   },
+  INVESTMENT_TRADE_BUY: {
+    tradeId: 31, securityId: 7, side: 'BUY', amountCents: 10000, costBasisCents: 10000,
+  },
+  INVESTMENT_TRADE_SELL: {
+    tradeId: 32, securityId: 7, side: 'SELL', amountCents: 9500,
+    netSettlementCents: 9500, grossProceedsCents: 10000, feeCents: 500,
+    costBasisCents: 8000, realizedGainCents: 1500,
+  },
   'investment.trade_buy': {
     tradeId: 31, securityId: 7, side: 'BUY', amountCents: 10000, costBasisCents: 10000,
   },
@@ -79,16 +87,21 @@ const producerPayloads = {
 const declaredOnly = [
   'PROJECT_WIP_RECOGNIZED',
   'INVESTMENT_TRADE_SETTLED',
+  'INVESTMENT_DIVIDEND_RECEIVED',
+  'INVESTMENT_REALIZED_GAIN',
   'investment.dividend_received',
   'investment.realized_gain',
+  'BOOKS_OPERATIONAL_EXPENSE',
+  'BOOKS_OPERATIONAL_REVENUE',
+  'BOOKS_OPERATIONAL_TRANSFER',
   'operational.expense',
   'operational.revenue',
   'operational.transfer',
 ];
 
-test('#1278 AC-01: all nineteen domain registrations have unique immutable event/schema identities', () => {
+test('#1278 AC-01: all twenty-six domain registrations have unique immutable event/schema identities', () => {
   const entries = Object.values(REGISTRATIONS);
-  assert.equal(entries.length, 19);
+  assert.equal(entries.length, 26);
   assert.deepEqual(entries.map((entry) => entry.eventType).sort(), [
     ...Object.keys(producerPayloads), ...declaredOnly, 'PROJECT_COST_ALLOCATED',
   ].sort());

@@ -21,7 +21,7 @@ test('#1197 & #1131: interaction registry traces every Books command, every supp
   assert.equal(result.counts.sourceBackedProducers, 56); // Source-backed declarations include IMPLEMENTED and PARTIAL paths.
   assert.equal(result.counts.verifiedProducers, 45); // Only IMPLEMENTED event producers are production-verified.
   assert.equal(result.counts.partialProducers, 11); // Source exists, but production reachability/conformance is incomplete.
-  assert.equal(result.counts.handlerOnlyEvents, 18);
+  assert.equal(result.counts.handlerOnlyEvents, 33);
   assert.equal(result.counts.schemaGaps, 0, 'Every registered interaction must have a machine-readable payloadSchema');
   assert.equal(result.counts.schemaDefined, result.counts.total);
 

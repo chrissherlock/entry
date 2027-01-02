@@ -74,6 +74,7 @@ Every ADR in this directory follows a lightweight, consistent structure:
 | [ADR-0040](0040-broker-independent-messaging-architecture.md) | Broker-Independent Cross-Module Messaging Architecture | Accepted — architecture only (not implemented) |
 | [ADR-0041](0041-business-action-lineage-registry-and-report.md) | Durable Business Action Lineage Registry and Read-Only Report Engine | Accepted — implemented |
 | [ADR-0042](0042-configuration-and-secret-management-architecture.md) | Configuration and Secret Management Architecture | Accepted & Implemented |
+| [ADR-0043](0043-canonical-ledger-event-naming-and-deprecation-migration.md) | Canonical Cross-Module Ledger-Event Naming Standard and Bounded Dual-Acceptance Migration | Accepted & Implemented |
 
 ---
 

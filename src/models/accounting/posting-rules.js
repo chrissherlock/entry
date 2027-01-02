@@ -18,6 +18,7 @@ import {
   normalizeOwnerModuleKey,
 } from '../ledger/control-accounts.js';
 import { resolveCanonicalModuleId } from '../shared/module-registry.js';
+import { getPairedLedgerEventType } from '../shared/books-ledger-event-types.js';
 import { createSchemaTiming } from '../shared/schema-timing.js';
 
 export const POSTING_RULE_ERROR_CODES = Object.freeze({
@@ -612,7 +613,7 @@ export function createPostingRulesService(db, ledger) {
     const normTax = normalizeTaxTreatment(taxTreatment);
     if (!normEvent) return null;
 
-    const candidates = db
+    const queryCandidates = (evt) => db
       .prepare(
         `${BASE_SELECT}
          WHERE r.ledger_id = ?
@@ -622,7 +623,16 @@ export function createPostingRulesService(db, ledger) {
            AND r.role_scope IN (?, '*')
            AND r.tax_treatment IN (?, 'NONE')`
       )
-      .all(resolvedLedger.id, normEvent, normModule, normRole, normTax);
+      .all(resolvedLedger.id, evt, normModule, normRole, normTax);
+
+    let candidates = queryCandidates(normEvent);
+    if (candidates.length === 0) {
+      const pairedEvent = getPairedLedgerEventType(eventType);
+      const normPaired = pairedEvent ? normalizeRuleEventType(pairedEvent) : '';
+      if (normPaired && normPaired !== normEvent) {
+        candidates = queryCandidates(normPaired);
+      }
+    }
 
     if (candidates.length === 0) return null;
 

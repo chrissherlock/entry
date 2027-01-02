@@ -11,7 +11,18 @@ export const ALLOWED_LEASING_PRODUCER_EVENT_TYPES = Object.freeze(
 );
 
 const ALLOWED_SET = new Set(ALLOWED_LEASING_PRODUCER_EVENT_TYPES);
-const LEGACY_EVENT_TYPES = new Set(ALLOWED_LEASING_PRODUCER_EVENT_TYPES.filter((eventType) => eventType.startsWith('lease.')));
+const STRICT_LIFECYCLE_EVENT_TYPES = new Set([
+  ...ALLOWED_LEASING_PRODUCER_EVENT_TYPES.filter((eventType) => eventType.startsWith('lease.')),
+  'LEASE_ACCEPTED',
+  'LEASE_COMMENCED',
+  'LEASE_SCHEDULE_POSTED',
+  'LEASE_MODIFIED',
+  'LEASE_RATE_ADJUSTED',
+  'LEASE_CASUALTY_SETTLED',
+  'LEASE_TERMINATED_EARLY',
+  'LEASE_EXPIRED',
+  'LEASE_ASSET_DISPOSED',
+]);
 
 const PROTECTED_INJECTED_FIELDS = Object.freeze([
   'entityId',
@@ -110,12 +121,15 @@ export function assertValidLeasingProducerEvent({ eventType, payload = {}, effec
       );
     }
   }
-  if (LEGACY_EVENT_TYPES.has(type)) {
-    const allowedKeys = new Set(Object.keys(registration.schema.properties || {}));
+  if (STRICT_LIFECYCLE_EVENT_TYPES.has(type)) {
+    const allowedKeys = new Set([
+      ...Object.keys(registration.schema.properties || {}),
+      ...(type === 'LEASE_COMMENCED' ? Object.keys(REGISTRATIONS['lease.commenced']?.schema?.properties || {}) : []),
+    ]);
     for (const key of Object.keys(payload)) {
       if (!allowedKeys.has(key)) {
         throw new HttpError(
-          `Leasing legacy event "${type}" does not accept field "${key}".`,
+          `Leasing lifecycle event "${type}" does not accept field "${key}".`,
           400,
           'LEASING_EVENT_SCHEMA_INVALID',
           { eventType: type, field: key }
