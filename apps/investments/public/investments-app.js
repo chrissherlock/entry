@@ -1,3 +1,4 @@
+import '/api-client.js';
 import { mountErpNav } from '/erp-shared/erp-shell.js';
 
 mountErpNav({ activeAppKey: 'investments' });
