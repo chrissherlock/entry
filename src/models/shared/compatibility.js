@@ -22,6 +22,7 @@ export const APP_VERSION = (() => {
 export const ARCHIVE_FORMAT_VERSION = 3;
 export const CHANGE_PACKAGE_FORMAT_VERSION = 1;
 export const SUPPORTED_LEDGER_EVENT_VERSIONS = Object.freeze([1, 2, 3]);
+export const SUPPORTED_ACCOUNTING_COMMAND_VERSIONS = Object.freeze([1]);
 
 /**
  * UI/UX Release Registry — Australian Landmarks & Regions naming series.
@@ -290,6 +291,7 @@ export function evaluateCompatibilityMatrix(manifests = Object.values(MODULE_MAN
     archiveFormatVersion: ARCHIVE_FORMAT_VERSION,
     changePackageFormatVersion: CHANGE_PACKAGE_FORMAT_VERSION,
     supportedLedgerEventVersions: [...SUPPORTED_LEDGER_EVENT_VERSIONS],
+    supportedAccountingCommandVersions: [...SUPPORTED_ACCOUNTING_COMMAND_VERSIONS],
     checks,
   };
 }

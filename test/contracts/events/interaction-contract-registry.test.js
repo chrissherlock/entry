@@ -13,7 +13,7 @@ import { CROSS_MODULE_CONTRACT_REGISTRY } from '../../../src/models/shared/cross
 test('#1197 & #1131: interaction registry traces every Books command, every supported ledger event, and distinct non-posting interactions with zero drift', () => {
   const result = validateInteractionContractInventory();
   assert.equal(result.valid, true, result.errors.join('\n'));
-  assert.equal(INTERACTION_CONTRACT_REGISTRY_VERSION, '2.3.0');
+  assert.equal(INTERACTION_CONTRACT_REGISTRY_VERSION, '2.4.0');
   assert.equal(result.counts.commands, Object.keys(ACCOUNTING_COMMAND_CONTRACTS).length);
   assert.equal(result.counts.events, SUPPORTED_LEDGER_EVENT_TYPES.length);
   assert.ok(result.counts.nonPosting >= 10, 'Expected distinct non-posting query/acknowledgement/handoff/governance interactions');
@@ -37,6 +37,13 @@ test('#1197 & #1131: interaction registry traces every Books command, every supp
   assert.equal(retiredStockDirect?.disposition, 'RETIRED');
   assert.equal(retiredStockDirect?.producer.sourceStatus, 'retired-legacy-in-process-caller');
 
+  const commandRecords = INTERACTION_CONTRACT_REGISTRY.filter((c) => c.contractId.startsWith('books.command.'));
+  assert.equal(commandRecords.length, 6);
+  for (const command of commandRecords) {
+    assert.equal(command.version, '1', `${command.name} must record explicit command version 1`);
+    assert.match(command.versionStatus, /commandVersion/i);
+    assert.doesNotMatch(command.versionStatus, /unversioned/i);
+  }
   const coreStockEvents = INTERACTION_CONTRACT_REGISTRY.filter((c) => (
     ['STOCK_INVENTORY_PURCHASED', 'STOCK_INVENTORY_SOLD', 'STOCK_INVENTORY_COUNT_ADJUSTED', 'STOCK_INVENTORY_MOVEMENT_REVERSED'].includes(c.name)
   ));

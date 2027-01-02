@@ -2,6 +2,8 @@
  * Express router for the Canonical Accounting Command & Posting Boundary (#18).
  */
 
+import { SUPPORTED_ACCOUNTING_COMMAND_VERSIONS } from '../models/shared/compatibility.js';
+
 export function createAccountingCommandsRouter(deps) {
   const { express, accountingCommands, requireAuth, requirePermission, getLedgerId } = deps;
   const router = express.Router();
@@ -25,8 +27,25 @@ export function createAccountingCommandsRouter(deps) {
   });
 
   router.post('/accounting/commands', requireAuth, (req, res) => {
+    const body = req.body ?? {};
+    const commandVersion = body.commandVersion !== undefined ? body.commandVersion : 1;
+    if (
+      typeof commandVersion !== 'number' ||
+      !Number.isSafeInteger(commandVersion) ||
+      commandVersion <= 0 ||
+      !SUPPORTED_ACCOUNTING_COMMAND_VERSIONS.includes(commandVersion)
+    ) {
+      return res.status(400).json({
+        error: `Unsupported accounting commandVersion "${body.commandVersion}". Supported versions: ${SUPPORTED_ACCOUNTING_COMMAND_VERSIONS.join(', ')}.`,
+        code: 'UNSUPPORTED_COMMAND_VERSION',
+      });
+    }
     const ledgerId = getLedgerId(req);
-    const outcome = accountingCommands.executeCommand(req.body ?? {}, ledgerId, req.user);
+    const outcome = accountingCommands.executeCommand(
+      { ...body, commandVersion },
+      ledgerId,
+      req.user
+    );
     res.status(201).json(outcome);
   });
 

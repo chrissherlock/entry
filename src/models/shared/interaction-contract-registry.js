@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ACCOUNTING_COMMAND_CONTRACTS } from '../accounting/commands.js';
+import { SUPPORTED_ACCOUNTING_COMMAND_VERSIONS } from './compatibility.js';
 import {
   SUPPORTED_LEDGER_EVENT_TYPES,
   resolveEventNamespaceOwner,
@@ -33,7 +34,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DEFAULT_REPO_ROOT = path.resolve(__dirname, '../../..');
 
-export const INTERACTION_CONTRACT_REGISTRY_VERSION = '2.3.0';
+export const INTERACTION_CONTRACT_REGISTRY_VERSION = '2.4.0';
 
 export const VALID_INTERACTION_DISPOSITIONS = Object.freeze([
   'IMPLEMENTED',
@@ -219,8 +220,8 @@ const commandRecords = Object.values(ACCOUNTING_COMMAND_CONTRACTS).map((contract
     contractId: `books.command.${contract.commandType}`,
     interactionType: 'command',
     name: contract.commandType,
-    version: null,
-    versionStatus: 'unversioned command request; no explicit command version field is accepted by the current route',
+    version: String(SUPPORTED_ACCOUNTING_COMMAND_VERSIONS[0]),
+    versionStatus: 'explicit commandVersion field; supported versions [1], default 1; unsupported values fail with 400 UNSUPPORTED_COMMAND_VERSION',
     producer: freeze({
       owner: trace?.owner || 'authenticated-caller',
       sourcePath: trace?.sourcePath || null,
