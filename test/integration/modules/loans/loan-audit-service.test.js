@@ -109,6 +109,22 @@ test('Loan Audit Service: end-to-end SQLite facility, schedule persistence, what
   assert.equal(rec.reconciliation.status, 'matched');
   assert.equal(rec.reconciliation.varianceAmount, 0);
 
+  // Statement correction persists prior and updated evidence instead of silently overwriting.
+  const corrected = loanAudit.recordStatementAndReconcile(1, facility.id, {
+    id: rec.statement.id,
+    periodStart: '2026-07-01',
+    periodEnd: '2026-07-31',
+    statementDate: '2026-07-31',
+    actualInterestCharged: rec.statement.actualInterestCharged + 0.05,
+    notes: 'Corrected statement charge',
+    correctionReason: 'Lender reissued statement',
+  });
+  assert.ok(corrected.statementCorrectionId > 0);
+  assert.equal(corrected.correctionHistory.length, 1);
+  assert.equal(JSON.parse(corrected.correctionHistory[0].previousJson).actual_interest_charged, rec.statement.actualInterestCharged);
+  assert.equal(JSON.parse(corrected.correctionHistory[0].updatedJson).actual_interest_charged, corrected.statement.actualInterestCharged);
+  assert.equal(corrected.correctionHistory[0].reason, 'Lender reissued statement');
+
   // Authoritative ledger must be completely untouched
   const journalCountAfter = booksDb.prepare('SELECT COUNT(*) AS cnt FROM journal_entries').get().cnt;
   assert.equal(journalCountAfter, journalCountBefore);

@@ -720,9 +720,10 @@ export function createLoanAudit(
     });
 
     let statementId = body.id ? Number(body.id) : null;
+    let statementCorrectionId = null;
     if (statementId) {
       const existing = db
-        .prepare('SELECT id FROM loan_statements WHERE id = ? AND facility_id = ?')
+        .prepare('SELECT * FROM loan_statements WHERE id = ? AND facility_id = ?')
         .get(statementId, facility.id);
       if (!existing) {
         throw new HttpError(`Statement #${statementId} not found.`, 404);
@@ -750,6 +751,20 @@ export function createLoanAudit(
         statementId,
         facility.id
       );
+      const updatedRow = db.prepare('SELECT * FROM loan_statements WHERE id = ?').get(statementId);
+      const correctionInfo = db.prepare(`
+        INSERT INTO loan_statement_corrections (
+          statement_id, facility_id, previous_json, updated_json, reason, corrected_by
+        ) VALUES (?, ?, ?, ?, ?, ?)
+      `).run(
+        statementId,
+        facility.id,
+        JSON.stringify(existing),
+        JSON.stringify(updatedRow),
+        String(body.correctionReason || body.reason || notes || 'Statement corrected through reconciliation update').slice(0, 500),
+        String(body.correctedBy || body.user || 'system').slice(0, 120)
+      );
+      statementCorrectionId = Number(correctionInfo.lastInsertRowid);
     } else {
       const info = db
         .prepare(`
@@ -800,6 +815,13 @@ export function createLoanAudit(
       reconciliation,
       schedule,
       facility: getFacility(resolved.id, facility.id),
+      statementCorrectionId,
+      correctionHistory: db.prepare(`
+        SELECT id, statement_id AS statementId, previous_json AS previousJson,
+               updated_json AS updatedJson, reason, corrected_by AS correctedBy,
+               created_at AS createdAt
+        FROM loan_statement_corrections WHERE statement_id = ? ORDER BY id DESC
+      `).all(statementId),
     };
   }
 

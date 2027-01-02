@@ -141,6 +141,17 @@ function applyLoanAppSchema(db) {
       created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
+    CREATE TABLE IF NOT EXISTS loan_statement_corrections (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      statement_id INTEGER NOT NULL REFERENCES loan_statements(id) ON DELETE CASCADE,
+      facility_id INTEGER NOT NULL REFERENCES loan_facilities(id) ON DELETE CASCADE,
+      previous_json TEXT NOT NULL,
+      updated_json TEXT NOT NULL,
+      reason TEXT NOT NULL DEFAULT '',
+      corrected_by TEXT NOT NULL DEFAULT 'system',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
     CREATE TABLE IF NOT EXISTS loan_statement_audits (
       id                        INTEGER PRIMARY KEY AUTOINCREMENT,
       facility_id               INTEGER NOT NULL DEFAULT 0,
@@ -156,6 +167,8 @@ function applyLoanAppSchema(db) {
 
     CREATE INDEX IF NOT EXISTS idx_loan_outbox_status
       ON loan_events_outbox (status, next_retry_at);
+    CREATE INDEX IF NOT EXISTS idx_loan_statement_corrections_statement
+      ON loan_statement_corrections (statement_id, id DESC);
 
     -- Entry.Loan Tier 1 Corporate Debt & AASB 9/101/7 Remediation Schema
     CREATE TABLE IF NOT EXISTS loan_master_facilities (
