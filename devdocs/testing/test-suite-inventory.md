@@ -1420,3 +1420,5 @@ Exact-head verification: PR #973 tested head `cd727e6bfd1c28a23da9ce0cb16bdd523b
 - `test/integration/cross-module/loan-investments-hedge-contract.test.js` — #1124 prove signed Loan→Investments instrument read, lifecycle/scope validation, snapshot lineage, idempotent link, refresh, reconciliation, replacement and unlink.
 
 - `test/integration/core/business-action-lineage-report.test.js` — #1127 proves durable Business Action IDs, child/root lineage, evidence deduplication, Books journal impact, outcome aggregation, audit-record resolution, restricted evidence visibility and report generation audit.
+
+- `test/integration/cross-module/business-action-lineage-mounted-e2e.test.js` — #1127 AC-05.1 executes mounted Payables invoice and outbox delivery through the real Books receiver, reconciles Payables/Books records, opens reports from module and Books audit records, proves rejected-request partial reporting, timeout-after-commit replay without duplicate effects, and mounted Stock purchase plus reversal under one Business Action ID.
