@@ -8,8 +8,15 @@
  */
 
 import crypto from 'node:crypto';
+import http from 'node:http';
+import https from 'node:https';
 import { runInTransaction, utcNowIso } from '../../../packages/shared-runtime/index.js';
 import { LedgerError } from '../ledger/ledger.js';
+import {
+  normalizeWebhookPolicy,
+  validateWebhookDestination,
+  WebhookDestinationError,
+} from './webhook-destination-policy.js';
 
 export const EVENT_SCHEMA_VERSION = '1.0';
 
@@ -175,10 +182,42 @@ function mapDelivery(row) {
   };
 }
 
-export function createOutbox(db, { ledger, audit } = {}) {
+function performPinnedWebhookRequest(destination, { headers = {}, body = '', timeoutMs = 10000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const client = destination.protocol === 'http:' ? http : https;
+    const req = client.request(
+      {
+        protocol: destination.protocol,
+        hostname: destination.hostname,
+        port: destination.port,
+        path: destination.path,
+        method: 'POST',
+        headers: {
+          ...headers,
+          'Content-Length': Buffer.byteLength(body),
+          Host: destination.hostname,
+        },
+        agent: false,
+        rejectUnauthorized: destination.protocol === 'https:' ? true : undefined,
+        servername: destination.protocol === 'https:' && !destination.hostnameIsIp ? destination.hostname : undefined,
+        lookup: (_hostname, _options, callback) => callback(null, destination.pinnedAddress, destination.family),
+      },
+      (res) => {
+        res.resume();
+        res.on('end', () => resolve({ status: Number(res.statusCode || 0), redirected: false }));
+        res.on('error', reject);
+      }
+    );
+    req.setTimeout(timeoutMs, () => req.destroy(new Error('Webhook delivery timed out.')));
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+export function createOutbox(db, { ledger, audit, lookup, webhookPolicy = {} } = {}) {
   ensureOutboxSchema(db);
 
-  function createSubscription(
+  async function createSubscription(
     { name, targetUrl, eventTypes = ['*'], signingSecret = '' } = {},
     ledgerId = null
   ) {
@@ -186,9 +225,17 @@ export function createOutbox(db, { ledger, audit } = {}) {
     const cleanName = String(name || '').trim();
     const cleanUrl = String(targetUrl || '').trim();
     if (!cleanName) throw new LedgerError('Subscription name is required.', 400);
-    if (!/^https?:\/\/.+/.test(cleanUrl)) {
-      throw new LedgerError('targetUrl must be a valid http(s) URL.', 400);
+    const policy = normalizeWebhookPolicy(webhookPolicy);
+    let destination;
+    try {
+      destination = await validateWebhookDestination(cleanUrl, { lookup, policy });
+    } catch (err) {
+      if (err instanceof WebhookDestinationError) {
+        throw new LedgerError(err.message, err.status, err.code, { nonRetryable: true });
+      }
+      throw err;
     }
+    const canonicalUrl = destination.canonicalUrl;
     const cleanTypes = Array.isArray(eventTypes) && eventTypes.length > 0
       ? [...new Set(eventTypes.map((t) => String(t).trim()).filter(Boolean))]
       : ['*'];
@@ -201,7 +248,7 @@ export function createOutbox(db, { ledger, audit } = {}) {
           ledger_id, name, target_url, event_types_json, signing_secret, is_active, created_at, updated_at
         ) VALUES (?, ?, ?, ?, ?, 1, ?, ?)`
       )
-      .run(active.id, cleanName, cleanUrl, JSON.stringify(cleanTypes), secret, nowIso, nowIso);
+      .run(active.id, cleanName, canonicalUrl, JSON.stringify(cleanTypes), secret, nowIso, nowIso);
     const row = db.prepare('SELECT * FROM webhook_subscriptions WHERE id = ?').get(info.lastInsertRowid);
     return mapSubscription(row, { includeSecret: true });
   }
@@ -338,7 +385,8 @@ export function createOutbox(db, { ledger, audit } = {}) {
   }
 
   async function dispatchPendingDeliveries({
-    fetchImpl = globalThis.fetch,
+    fetchImpl = null,
+    lookup: dispatchLookup = lookup,
     nowMs = Date.now(),
     limit = 25,
     baseBackoffMs = 1000,
@@ -385,27 +433,47 @@ export function createOutbox(db, { ledger, audit } = {}) {
       let httpStatus = null;
       let errMsg = '';
       let delivered = false;
+      let policyFailure = false;
       try {
-        const res = await fetchImpl(row.targetUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Entry-Event-Id': row.event_id,
-            'X-Entry-Event-Type': row.eventType,
-            'X-Entry-Schema-Version': row.schemaVersion,
-            'X-Entry-Correlation-Id': row.correlationId || '',
-            'X-Entry-Signature': signature,
-          },
-          body: rawBody,
+        const destination = await validateWebhookDestination(row.targetUrl, {
+          lookup: dispatchLookup,
+          policy: normalizeWebhookPolicy(webhookPolicy),
         });
+        const headers = {
+          'Content-Type': 'application/json',
+          'X-Entry-Event-Id': row.event_id,
+          'X-Entry-Event-Type': row.eventType,
+          'X-Entry-Schema-Version': row.schemaVersion,
+          'X-Entry-Correlation-Id': row.correlationId || '',
+          'X-Entry-Signature': signature,
+        };
+        const res = fetchImpl
+          ? await fetchImpl(destination.canonicalUrl, {
+              method: 'POST',
+              headers,
+              body: rawBody,
+              redirect: 'manual',
+            })
+          : await performPinnedWebhookRequest(destination, { headers, body: rawBody });
         httpStatus = Number(res.status);
-        if (httpStatus >= 200 && httpStatus < 300) {
+        if (httpStatus >= 300 && httpStatus < 400) {
+          policyFailure = true;
+          errMsg = `WEBHOOK_REDIRECT_FORBIDDEN: redirect response HTTP ${httpStatus} is not allowed.`;
+        } else if (httpStatus >= 200 && httpStatus < 300) {
           delivered = true;
         } else {
           errMsg = `HTTP ${httpStatus}`;
         }
       } catch (err) {
-        errMsg = String(err?.message || 'Network delivery failure').slice(0, 240);
+        if (err instanceof WebhookDestinationError) {
+          policyFailure = err.permanent;
+          errMsg = `${err.code}: ${err.message}`.slice(0, 240);
+        } else if (String(err?.code || '').startsWith('WEBHOOK_')) {
+          policyFailure = true;
+          errMsg = `${err.code}: ${err?.message || 'Destination policy failure'}`.slice(0, 240);
+        } else {
+          errMsg = String(err?.message || 'Network delivery failure').slice(0, 240);
+        }
       }
 
       const updatedAt = utcNowIso();
@@ -417,7 +485,7 @@ export function createOutbox(db, { ledger, audit } = {}) {
            WHERE id = ?`
         ).run(nextAttempts, httpStatus, updatedAt, updatedAt, row.id);
         results.push({ deliveryId: Number(row.id), eventId: row.event_id, status: 'delivered', httpStatus });
-      } else if (nextAttempts >= maxAttempts) {
+      } else if (policyFailure || nextAttempts >= maxAttempts) {
         db.prepare(
           `UPDATE webhook_deliveries
            SET status = 'dead_letter', attempt_count = ?, last_http_status = ?, last_error = ?, updated_at = ?

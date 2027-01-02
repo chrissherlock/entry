@@ -51,6 +51,10 @@ A common security contract must survive transport changes and delayed delivery w
 
 ## Additional open question — outbound recipient trust
 
-- What outbound webhook destination policy applies to configured target URLs: permitted host/IP classes, DNS resolution and rebinding, redirects, HTTPS/TLS, proxy handling and deployment-level egress restrictions? How is the resolved recipient cryptographically/operationally bound to the approved subscription?
+### Outbound webhook destination decision — #1122 (2027-01-02)
 
-The source finding and bounded implementation are tracked in [#1122](https://github.com/chrissherlock/entry/issues/1122). No destination policy is selected by this Proposed ADR; the decision requires threat-model review and explicit approval before implementation.
+- **Policy:** Webhook targets require HTTPS. Every resolved IPv4 and IPv6 address must be public. Private, loopback, link-local, metadata, carrier-grade NAT, documentation, benchmark, multicast, reserved and prohibited IPv4-mapped ranges are denied. Optional approved-host allowlists may restrict destinations further.
+- **Transport:** Redirects are never followed. The production transport uses a pinned validated address with strict TLS verification and no forwarding proxy. Subscription creation and every dispatch attempt revalidate the URL and DNS result.
+- **Exception:** A narrow local development exception requires both explicit insecure-HTTP and local-development approval and permits only localhost or loopback.
+- **Failure semantics:** Prohibited destinations and redirects become permanent dead-letter failures. Unresolved hosts and transient transport failures retain retry semantics.
+- **Implementation and evidence:** [#1122](https://github.com/chrissherlock/entry/issues/1122) owns the bounded implementation, tests and operational documentation. Subscription audit attribution remains #1103.

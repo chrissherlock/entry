@@ -58,9 +58,14 @@ export function createIntegrationsRouter(deps) {
     res.json({ subscriptions: outbox.listSubscriptions(getLedgerId(req)) });
   });
 
-  router.post('/webhooks/subscriptions', requireAuth, requirePermission('tokens.manage'), (req, res) => {
-    const subscription = outbox.createSubscription(req.body ?? {}, getLedgerId(req));
-    res.status(201).json({ subscription });
+  router.post('/webhooks/subscriptions', requireAuth, requirePermission('tokens.manage'), async (req, res, next) => {
+    try {
+      const subscription = await outbox.createSubscription(req.body ?? {}, getLedgerId(req));
+      res.status(201).json({ subscription });
+    } catch (err) {
+      if (next) return next(err);
+      return res.status(err?.status || 400).json({ error: err?.message || 'Invalid webhook subscription.', code: err?.code });
+    }
   });
 
   router.post(
