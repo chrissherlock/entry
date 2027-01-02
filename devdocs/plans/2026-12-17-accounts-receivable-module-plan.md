@@ -1,6 +1,6 @@
 # Entry.Receivables — Accounts Receivable Module & Implementation Plan
 
-> **Status:** `Implemented — bounded exceptions deferred` (#1031 reconciled 2027-01-03)
+> **Status:** `Implemented` (#1031 reconciled 2027-01-03; bounded exceptions deferred)
 > **Owner:** entry.receivables
 > **Updated:** `2027-01-03`
 > **Roadmap Stage:** [Wave 4 / Layer 4 — Receivables Satellite Module](2026-12-10-entry_erp_unified_roadmap.md)
