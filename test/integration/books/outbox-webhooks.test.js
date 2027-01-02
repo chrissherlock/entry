@@ -15,10 +15,10 @@ test('#21 Transactional Outbox: commits atomically with financial command, rolls
     const income = accounts.find((a) => a.type === 'income');
 
     // Subscribe to journal.posted
-    const sub = ctx.outbox.createSubscription(
+    const sub = await ctx.outbox.createSubscription(
       {
         name: 'Warehouse ERP Webhook',
-        targetUrl: 'https://consumer.example.test/webhooks/entry',
+        targetUrl: 'https://93.184.216.34/webhooks/entry',
         eventTypes: ['journal.posted'],
       },
       1

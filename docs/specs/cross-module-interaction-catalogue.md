@@ -3119,3 +3119,7 @@ This decision does not absorb Payables→Projects (#1115), Stock→Projects (#11
 - **Investments:** trade-buy, FIFO trade-sell and realised-gain paths verified. Dividends and corporate actions remain receiver vocabulary. Tax and Treasury adapters remain owned by #1040 and #1037.
 - **Loan:** scoped control balances, API-only Treasury and Books boundaries, and reclassification/modification posting contracts verified under closed #1033 and #1112.
 - **Registry:** Stock and Loan are evidence-backed implemented and verified entries. Remaining partial modules retain their owning lifecycle issues. Canonical control-account exclusions are explicit for Stock, Investments, Projects, Assets and Tax candidates.
+
+## Webhook egress hardening resolution (#1122) — 2027-01-02
+
+Outbound webhook destinations now enforce the approved policy at subscription creation and every dispatch attempt. HTTPS is required except for an explicit local-development loopback exception. URLs are parsed and canonicalised. Every resolved IPv4 and IPv6 address must be public. Production transport pins the validated address with strict TLS verification and no forwarding proxy. Redirects are never followed and become permanent dead-letter failures. Optional `ENTRY_WEBHOOK_ALLOWED_HOSTS` restricts approved destinations. Evidence is in `test/integration/books/webhook-destination-policy.test.js` and `test/integration/books/outbox-webhooks.test.js`. Subscription audit attribution remains #1103.

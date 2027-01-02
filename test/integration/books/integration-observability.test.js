@@ -27,7 +27,7 @@ test('#25 Integration Observability: end-to-end correlation tracing, external-re
       headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: adminCookie },
       body: JSON.stringify({
         name: 'ERP Ops Monitor',
-        targetUrl: 'https://ops.example.test/hook',
+        targetUrl: 'https://93.184.216.34/hook',
         eventTypes: ['journal.posted'],
       }),
     });

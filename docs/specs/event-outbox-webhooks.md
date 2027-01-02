@@ -21,6 +21,17 @@ Every delivery carries `X-Entry-Signature: t=<unix_seconds>,v1=<hmac_sha256_hex>
 Failed deliveries retry with exponential backoff (`baseBackoffMs * 2^(attempt - 1)`) up to `maxAttempts` (default 5), then move to `dead_letter`. Operators can inspect deliveries via `GET /api/v1/outbox/deliveries?status=dead_letter` and replay safely via `POST /api/v1/outbox/deliveries/:id/replay` (audited as `webhook.delivery_replay`).
 
 
-## External destination security status
+## Outbound destination and egress policy (#1122)
 
-**Open security finding — #1122.** The current subscription model performs a basic HTTP(S)-prefix check on target URLs, and the dispatcher sends to the persisted URL using the runtime fetch implementation. The current implementation has not yet established a normative host/IP allowlist, DNS rebinding protection, redirect-hop validation, TLS policy or network-level egress boundary. Do not treat the basic URL check as an SSRF control. The destination policy and implementation are blocked pending #1104 Phase 1 architecture approval. Subscription create/rotate audit attribution is tracked separately by #1103. No tests or runtime security exercises were performed as part of this documentation update.
+The approved policy is implemented in `src/models/integrations/webhook-destination-policy.js` and enforced by `createSubscription()` and every `dispatchPendingDeliveries()` attempt.
+
+- **HTTPS only:** Plain HTTP is rejected with `WEBHOOK_HTTPS_REQUIRED`. A local development exception requires both `webhookPolicy.allowInsecureHttp` and `webhookPolicy.allowLocalDevelopment` and permits only loopback or localhost destinations.
+- **URL parsing:** URLs are parsed and canonicalised with the standards-compliant parser. Credentials, fragments, control characters, malformed URLs and unsupported schemes fail closed.
+- **Address policy:** Every resolved IPv4 and IPv6 address must be public. Loopback, private, link-local, metadata, carrier-grade NAT, documentation, benchmark, multicast, reserved and IPv4-mapped prohibited ranges are rejected with `WEBHOOK_DESTINATION_FORBIDDEN`.
+- **DNS revalidation and pinning:** Hostnames are resolved at subscription creation and again at each dispatch attempt. The production transport pins the validated address with a custom lookup callback, rejects invalid TLS certificates, ignores forwarding proxies and fails closed on unresolved hosts (`WEBHOOK_DESTINATION_UNRESOLVED`).
+- **Host allowlist:** Optional `ENTRY_WEBHOOK_ALLOWED_HOSTS` or `webhookPolicy.allowedHosts` restricts destinations to approved canonical hostnames. Unlisted hosts fail with `WEBHOOK_HOST_NOT_ALLOWED`.
+- **Redirects:** Redirects are never followed. The fetch-compatible transport sets `redirect: 'manual'`, and any 3xx response becomes `WEBHOOK_REDIRECT_FORBIDDEN` and moves the delivery to `dead_letter`.
+- **Failure semantics:** Prohibited destinations and redirects are permanent policy failures and go directly to `dead_letter` without marking delivery successful. Transient network or HTTP failures still use bounded exponential retry and dead-letter recovery. Operator replay and secret rotation remain subject to the same policy.
+- **Evidence:** `test/integration/books/webhook-destination-policy.test.js` covers IPv4/IPv6 ranges, malformed URLs, credentials, DNS resolution, mixed public and private results, host allowlists, local development exceptions, creation-time rejection, dispatch-time DNS rebinding, redirect refusal and dead-letter preservation. `test/integration/books/outbox-webhooks.test.js` retains transactional outbox, signature, retry, replay and rotation coverage.
+
+Subscription create, rotate and revoke audit attribution remains owned by #1103.
