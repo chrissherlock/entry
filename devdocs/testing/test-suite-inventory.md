@@ -141,6 +141,8 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/modules/treasury/treasury-outbox-dispatch-authority.test.js` — #1107 Treasury Books/remittance dispatch capabilities, server-derived module GUID, scope, replay and mounted Leasing receiver validation.
 - `test/integration/modules/treasury/provider-payment-books-posting.test.js` — #1133 provider PAYMENT Books posting, posting-rule ownership, mounted statement route, retry acknowledgement and real Books IDs for provider remittance.
 - `test/integration/modules/assets/assets-outbox-dispatch-authority.test.js` — #1108 AC-03.1 mounted Assets dispatch authority.
+- `test/integration/modules/assets/assets-reconciliation-book-scope.test.js` — #1038 AC-07.1 explicit authorized ledger/book scope, two-book NBV/count/pending-outbox isolation, as-of acquisition filtering and missing/ambiguous/unauthorized-scope rejection.
+- `test/integration/modules/assets/assets-route-authority-http.test.js` — #1038 AC-08.2 mounted Assets route-authority HTTP tests proving create/read/approve separation, denied create-only callers on depreciation/impairment/disposal/reversal and allowed approve paths.
 - `test/integration/modules/investments/investments-outbox-dispatch-authority.test.js` — #1108 AC-03.2 mounted Investments dispatch authority.
 - `test/integration/modules/investments/investments-control-balance-scope.test.js` — #1126 required book/ledger scope, multi-book isolation, pending outbox scope and Books bridge failure semantics.
 - `test/integration/modules/payables/payables-control-balance-scope.test.js` — #1125 required book/ledger scope, outstanding-liability and pending delivery calculation, mounted route errors and Books bridge failure semantics.
