@@ -241,17 +241,19 @@ Approved jurisdiction scope, normative tax behaviour and current implementation/
 | Severity | HIGH |
 | Disposition | Confirmed internal authority/status contradiction |
 | Affected area | Cross-module authentication, delegation, receiver enforcement and security-envelope architecture |
-| Existing owner | #1104 (security architecture), #1434 (shared-platform contract), #1436 (conformance reconciliation) |
+| Existing owner | #1104 (security architecture), #1434 (shared-platform contract), #1436 (conformance reconciliation), [#1445 (ADR status reconciliation)](https://github.com/chrissherlock/entry/issues/1445) |
 
 **Evidence**
 
 `docs/specs/cross-module-security-architecture.md` declares itself an "Accepted — normative runtime contract" and identifies ADR-0028 through ADR-0032 and ADR-0036 as the accepted decision set.
 
-Within that referenced ADR set, the ADR index and individual records disagree:
-- `docs/adr/README.md` lists the Security ADR-0028, Security ADR-0029, ADR-0030, ADR-0031 and ADR-0032 as `Proposed`, while the corresponding ADR files declare `Status: Accepted`.
-- `docs/adr/0029-cross-module-delegation-and-producer-grants.md` declares `Status: Accepted`, but its decision heading is `## Decision (proposed)`.
-- `docs/adr/0031-cross-module-security-envelope-and-transport-convergence.md` declares `Status: Accepted`, but its decision heading is `## Decision (proposed)`.
-- `docs/adr/0032-consolidate-cross-module-security-mechanisms.md` declares `Status: Accepted`, but its decision heading is `## Decision (proposed)`.
+The full ADR index and 43 ADR files were compared for metadata status and decision heading. Confirmed examples include:
+- ADR-0015 and ADR-0020: the index says `Accepted & Implemented`, but the files say `Proposed`.
+- ADR-0028 Security and ADR-0029 Security: the index says `Proposed`, but the files say `Accepted`; both decision headings still say `Decision (proposed)`.
+- ADR-0029 Stock: the index says `Proposed — implementation and acceptance pending #1110`, but the file says `Accepted design` and tracks delivery separately.
+- ADR-0030: the index says `Proposed`, but the file says `Accepted` and the decision heading says `Decision (accepted)`.
+- ADR-0031 and ADR-0032: the index says `Proposed`, but the files say `Accepted` while their decision headings still say `Decision (proposed)`.
+- ADR-0037: the index says `Accepted & Implemented`, but the file says `Accepted — partially implemented` and records open schema-registry work under #1269.
 
 **Why this is a defect**
 
@@ -260,6 +262,8 @@ The accepted architecture claims to rely on decisions that the ADR bodies still 
 **Required disposition**
 
 Reconcile each ADR's status, decision heading, open questions and consequences with the recorded #1104 outcome. If a decision was accepted, remove stale proposal wording and record the accepted decision and any deferred questions accurately. If it was not accepted, narrow the companion security specification's authority and identify the unresolved decision. Preserve the decision history.
+
+**ADR reconciliation work:** [#1445 — Reconcile ADR approval status, decision text and central index](https://github.com/chrissherlock/entry/issues/1445) now owns the complete status and decision-heading correction. [#1442](https://github.com/chrissherlock/entry/issues/1442) separately owns identifier uniqueness and renumbering.
 
 ### F-1432-010 — Resource-subrole specification declares executable source code as its canonical source of truth
 
