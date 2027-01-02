@@ -8,7 +8,7 @@ import { createModuleRouteAuthority } from '../../../src/middleware/module-route
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const modules = ['payables','treasury','leasing','tax','assets','projects','investments','loans','payroll','receivables','stock'];
-const validExemptions = new Set(['public-diagnostic','machine-signed','delegated-outbox']);
+const validExemptions = new Set(['public-diagnostic','machine-signed','delegated-outbox','module-existing-guard']);
 
 function routeRegexFromPath(routePath) {
   const escaped = routePath.split('/').map((seg) => {

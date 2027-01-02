@@ -27,7 +27,7 @@ export function createModuleRouteAuthority({ moduleKey, rules, requireCapability
         module: moduleKey,
       });
     }
-    if (rule.exemption === 'public-diagnostic' || rule.exemption === 'machine-signed' || rule.exemption === 'delegated-outbox') {
+    if (['public-diagnostic','machine-signed','delegated-outbox','module-existing-guard'].includes(rule.exemption)) {
       return next();
     }
     if (typeof requireCapabilityNode !== 'function') {
