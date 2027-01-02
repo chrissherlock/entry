@@ -678,3 +678,13 @@ Pending and failed `payables_events_outbox` rows report scoped count and net cen
 The Books bridge sends `bookId` and `X-Entity-Id` for Payables. It validates returned module, ledger, entity and as-of scope. A wrong scope, stale response, unavailable endpoint or malformed payload fails closed and cannot produce `IN_BALANCE`.
 
 Books tie-out responses include `SCOPE_MISMATCH`, `STALE_DATA` and `SUBLEDGER_UNAVAILABLE` statuses as applicable. Evidence: `test/integration/modules/payables/payables-control-balance-scope.test.js` covers multi-book and multi-ledger service calculations, settlement and return state, pending delivery projection, mounted route errors and Books bridge success and failure paths.
+
+## #1045 reconciliation evidence inventory — 2027-01-02
+
+| Gate | Evidence |
+|---|---|
+| AC-01 | Claim inventory covers module registry, posting-rules register, assurance record and module specifications. Each candidate claim is classified as stale documentation or verified boundary. |
+| AC-03 | `apps/projects/service.js` emits source-linked cost and WIP/PoC facts; `test/integration/cross-module/projects-books-ac03-production-boundary.test.js` and reconciliation tests pass. CIP commissioning remains owned by #1114. |
+| AC-05 | Module registry assessment records Stock and Loan as implemented/verified from closed issue evidence. Remaining partial/unverified statuses map to open module issues. Control-role catalogue explicitly excludes Stock, Investments, Projects, Assets and Tax candidates. |
+| AC-06 | Posting-rules register and this conformance record carry exact evidence and corrected schema counts. Canonical module registry updated only for evidenced Stock and Loan status. |
+| AC-07 | Residual gaps map uniquely to #1114, #1117, #1116, #1349, #1039, #1040 and #1037. No duplicate gap issue was created. |

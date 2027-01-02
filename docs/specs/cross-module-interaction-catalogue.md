@@ -3111,3 +3111,11 @@ The interaction is not one generic "project WIP" posting:
 - `PROJECT_COST_ALLOCATED` v2 source-linked producer/receiver enforcement and the distinct billable-WIP/PoC event families are implemented and verified under #1181 AC-03 (PR #1308); v1 remains legacy compatibility only.
 
 This decision does not absorb Payables→Projects (#1115), Stock→Projects (#1116), Projects→Assets (#1114), or Projects→Receivables (#1117).
+
+## #1045 registry and posting-rules reconciliation — 2027-01-02
+
+- **Assets:** disposal and depreciation producer-to-Books paths verified. Projects CIP commissioning remains #1114.
+- **Projects:** source-linked cost, billable WIP and PoC production paths verified under #1181. Retired `PROJECT_WIP_RECOGNIZED` must not be reintroduced. Residual hand-offs remain #1114, #1117, #1116, #1349 and #1039.
+- **Investments:** trade-buy, FIFO trade-sell and realised-gain paths verified. Dividends and corporate actions remain receiver vocabulary. Tax and Treasury adapters remain owned by #1040 and #1037.
+- **Loan:** scoped control balances, API-only Treasury and Books boundaries, and reclassification/modification posting contracts verified under closed #1033 and #1112.
+- **Registry:** Stock and Loan are evidence-backed implemented and verified entries. Remaining partial modules retain their owning lifecycle issues. Canonical control-account exclusions are explicit for Stock, Investments, Projects, Assets and Tax candidates.

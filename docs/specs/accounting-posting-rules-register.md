@@ -1,7 +1,7 @@
 # Entry.ERP Accounting Posting Rules — Cross-Module Register
 
 - **Status:** Canonical implementation audit and posting-contract index
-- **Last audited:** 2026-12-20
+- **Last audited:** 2027-01-02
 - **Financial authority:** Entry.Books (`entry.books`)
 - **Scope:** Every canonical module in `docs/specs/modules/`
 - **Primary implementation:** `src/models/accounting/ledger-events.js`
@@ -180,3 +180,20 @@ The normative contract is [Projects-to-Books Project Cost and WIP Business Contr
 **WIP separation:** `PROJECT_WIP_RECOGNIZED` is rejected as an umbrella event (`PROJECT_EVENT_TYPE_RETIRED`). CIP classification occurs with eligible cost attribution; billable cost WIP uses `PROJECT_BILLABLE_WIP_ACCUMULATED` / `PROJECT_BILLABLE_WIP_RELEASED`; PoC uses `PROJECT_POC_REVALUED` with period/revision validation and contract-asset/contract-liability derivation. CIP commissioning and Receivables invoicing remain separate module hand-offs (#1114 and #1117).
 
 **AC-03 production implementation:** Projects mounted routes POST `/api/v1/projects/:id/costs` (v2 source-linked when `Idempotency-Key` and source fields are supplied), `/wip/accumulate`, `/wip/release`, and `/poc/revalue` validate eligibility, periods, amounts, idempotency/replay/conflict and correction linkage, persist workpapers/outbox facts with `event_version`, and dispatch through the real shared outbox to the Books receiver. Books creates durable event/journal acknowledgements; shared outbox persists both `ledger_event_id` and `journal_entry_id`. AC-04 documentation/catalogue and control-balance tie-out remain separate gates.
+
+## Cross-module reconciliation evidence — #1045
+
+| Module | Verified production boundary | Evidence | Residual gap owner |
+|---|---|---|---|
+| Assets | Acquisition/depreciation and disposal producer-to-Books handlers; idempotent monthly depreciation. | `test/integration/cross-module/wave3-assets-stock-lifecycle.test.js`; PR #1297. | #1114 for Projects CIP commissioning; no duplicate Asset issue created. |
+| Projects | `PROJECT_COST_ALLOCATED` v2 source-linked attribution; `PROJECT_BILLABLE_WIP_ACCUMULATED`, `PROJECT_BILLABLE_WIP_RELEASED` and `PROJECT_POC_REVALUED`; retired `PROJECT_WIP_RECOGNIZED`. | `test/integration/cross-module/projects-books-ac03-production-boundary.test.js`; PRs #1308/#1309. | #1114 CIP commissioning to Assets; #1117 billable WIP to Receivables; #1116 material and Stock consumption attribution; #1349 borrowing-cost capitalisation; #1039 umbrella. |
+| Investments | `investment.trade_buy`, `investment.trade_sell` and `investment.realized_gain`; dividend and corporate-action vocabulary remains receiver-only. | `test/integration/cross-module/investments-posting.test.js`; PR #1297. | No Investments-to-Tax CGT feed; open #1040 and #1037. |
+| Loan | Opening, interest accrual, repayment, reclassification and v2 modification posting contracts; scoped control balances expose current and non-current roles. | Loan Books posting contract and layer-2 tests; PRs #1366, #1368 and #1369; #1033 closed. | None for Loan acceptance gates. |
+| Stock | Perpetual inventory lifecycle, FIFO/WAC, warehouse and UoM, landed cost, stocktake, shrinkage, expiry and consumables; Books outbox and tie-out verified. | `test/integration/modules/stock/stock-1036-completion.test.js`; #1036 closed. | No duplicate Stock issue created by #1045. |
+
+### Module registry assessment
+
+- `entry.stock`: implemented and verified using the Stock completion evidence above.
+- `entry.loan`: implemented and verified using the closed #1033 evidence above; capability `control-reconciliation:1.1` declared.
+- Remaining modules: partial and unverified where open module lifecycle issues and incomplete boundaries remain. The registry does not claim full statutory or lifecycle completion for those modules.
+- Canonical control-account roles remain 17 for Books, Loan and Leasing. Stock, Investments, Projects, Assets and Tax candidates have explicit exclusions in the canonical role catalogue.
